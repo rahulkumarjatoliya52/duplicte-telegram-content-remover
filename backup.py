@@ -80,7 +80,7 @@ async def restore(bot: Bot) -> bool:
         return False
     os.replace(f"{config.DB_PATH}.restore", config.DB_PATH)
     _state["message_id"] = pin.message_id
-    logger.info(f"✅ Database restored from backup ({len(raw) / 1048576:.1f} MB)")
+    logger.info(f"Database restored from backup ({len(raw) / 1048576:.1f} MB)")
     return True
 
 

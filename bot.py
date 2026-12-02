@@ -304,7 +304,7 @@ async def cmd_clean(m: types.Message, command: CommandObject):
             await dm_reply(m, text, kb)
             return
         if not await can_manage(cid, m.from_user.id) or not await prepare_chat(cid, m.from_user.id):
-            await dm_reply(m, "⛔ You must be an admin of that chat, and the bot must be a member of it.")
+            await dm_reply(m, "You need to be an admin of that chat, and the bot needs to be a member of it.")
             return
         status = await dm_reply(m, ui.starting_text(dry))
         launch_clean(cid, status, dry, limit, m.from_user.id, private=True)
@@ -312,7 +312,7 @@ async def cmd_clean(m: types.Message, command: CommandObject):
 
     if m.chat.type in (ChatType.GROUP, ChatType.SUPERGROUP):
         if not await msg_admin(m):
-            await grp_reply(m, "⛔ Admins only.", ttl=15)
+            await grp_reply(m, "This command is available to admins only.", ttl=15)
             return
         uid = m.from_user.id if m.from_user else 0
         await ensure_registered(m.chat)
@@ -342,7 +342,7 @@ async def channel_clean(m: types.Message, command: CommandObject):
 @dp.message(Command("check"), GROUPS)
 async def cmd_check(m: types.Message):
     if not await msg_admin(m):
-        await grp_reply(m, "⛔ Admins only.", ttl=15)
+        await grp_reply(m, "This command is available to admins only.", ttl=15)
         return
     target = m.reply_to_message
     info = dd.from_aiogram(target) if target else None
@@ -353,7 +353,7 @@ async def cmd_check(m: types.Message):
     doc = await db.find_match(m.chat.id, info.hashes)
     if doc and doc["m"] != target.message_id:
         factor = next((f for h, f in info.fingerprints() if h in doc.get("h", [])), "u2")
-        await grp_reply(m, f"🔎 <b>Duplicate</b> of message <code>{doc['m']}</code>\n"
+        await grp_reply(m, f"<b>Duplicate</b> of message <code>{doc['m']}</code>\n"
                            f"Matched by: {FACTOR_NAMES.get(factor, factor)}")
         return
     if st["similar"] and info.vkind:
@@ -362,12 +362,13 @@ async def cmd_check(m: types.Message):
         if match:
             rec, other, factor = match
             keep_new = st["keep"] == "best" and dd.better(info, other)
-            await grp_reply(m, f"🎚 <b>Same media in another quality</b> as message <code>{other.mid}</code>\n"
-                               f"This: <b>{ui.e(info.label)}</b> · stored: <b>{ui.e(other.label)}</b>\n"
+            await grp_reply(m, f"<b>Same media in another quality</b> as message <code>{other.mid}</code>\n"
+                               f"This copy: {ui.e(info.label)}\n"
+                               f"Stored copy: {ui.e(other.label)}\n"
                                f"Matched by: {FACTOR_NAMES.get(factor, factor)}\n"
-                               f"Would keep: <b>{'this one' if keep_new else 'the stored one'}</b>")
+                               f"Kept copy: {'this one' if keep_new else 'the stored one'}")
             return
-    await grp_reply(m, f"✅ <b>Original</b>, or not recorded yet.\nQuality: <b>{ui.e(info.label)}</b>")
+    await grp_reply(m, f"<b>No duplicate found</b>\nQuality: {ui.e(info.label)}")
 
 
 def launch_clean(target: int, status: types.Message, dry: bool, limit: int, requester: int, private: bool):
@@ -378,7 +379,7 @@ async def latest_message_id(target: int, status: types.Message) -> Optional[int]
     if status.chat.id == target:
         return status.message_id
     try:
-        probe = await bot.send_message(target, "🧹")
+        probe = await bot.send_message(target, "…")
         mid = probe.message_id
         await probe.delete()
         return mid
@@ -389,7 +390,7 @@ async def latest_message_id(target: int, status: types.Message) -> Optional[int]
 async def run_clean_job(target: int, status: types.Message, dry: bool, limit: int, requester: int, private: bool):
     back = ui.back_kb("chats") if private else None
     if target in active_jobs:
-        await safe_edit(status, "⏳ A job is already running for this chat.", ui.progress_kb(target) if private else None)
+        await safe_edit(status, "A clean is already running for this chat.", ui.progress_kb(target) if private else None)
         return
     active_jobs.add(target)
     try:
@@ -399,7 +400,7 @@ async def run_clean_job(target: int, status: types.Message, dry: bool, limit: in
             await safe_edit(status, ui.error_text("perm"), fail_kb)
             return
         if job_sem.locked():
-            await safe_edit(status, "⏳ <b>Queued</b>\nOther cleans are running. Yours starts automatically.")
+            await safe_edit(status, "<b>Queued</b>\nThe clean starts when the current jobs finish.")
         async with job_sem:
             await safe_edit(status, ui.starting_text(dry), ui.progress_kb(target))
             latest = await latest_message_id(target, status)
@@ -450,7 +451,7 @@ async def run_clean_job(target: int, status: types.Message, dry: bool, limit: in
 async def show_panel(msg: types.Message, cid: int, uid: int):
     doc = await db.get_chat(cid) or await prepare_chat(cid, uid)
     if not doc:
-        await edit(msg, "❌ Chat not found. Is the bot still a member?", ui.back_kb("chats"))
+        await edit(msg, "Chat not found. Make sure the bot is still a member.", ui.back_kb("chats"))
         return
     await edit(msg, ui.panel_text(doc, await db.count_records(cid)), ui.panel_kb(cid, doc))
 
@@ -486,7 +487,7 @@ async def on_callback(q: types.CallbackQuery):
         elif act in ("chat", "dry", "ask", "run", "rst", "rstok", "stop", "opt"):
             cid = int(parts[1])
             if not await can_manage(cid, uid):
-                await q.answer("⛔ You are not an admin of this chat.", show_alert=True)
+                await q.answer("You are not an admin of this chat.", show_alert=True)
                 return
             if act == "opt":
                 doc = await db.get_chat(cid) or await prepare_chat(cid, uid) or {}
@@ -497,7 +498,7 @@ async def on_callback(q: types.CallbackQuery):
                 else:
                     new = not ui.similar_of(doc)
                     await db.set_setting(cid, "similar", new)
-                    note = "Other-quality copies are duplicates now" if new else "Exact copies only"
+                    note = "Other-quality matching enabled" if new else "Other-quality matching disabled"
                 _settings_cache.pop(cid, None)
                 await show_panel(msg, cid, uid)
                 await q.answer(note)
@@ -518,10 +519,10 @@ async def on_callback(q: types.CallbackQuery):
                 await edit(msg, ui.reset_text(doc, await db.count_records(cid)), ui.reset_kb(cid))
             elif act == "rstok":
                 n = await db.wipe_records(cid)
-                note = f"Cleared {n} records"
+                note = f"Removed {n} records"
                 await show_panel(msg, cid, uid)
             elif act == "stop":
-                note = "Stopping…" if request_stop(cid) else "Nothing is running."
+                note = "Stopping…" if request_stop(cid) else "No clean is running."
     except Exception:
         logger.exception("callback failed")
         note = "Something went wrong. Try again."
@@ -564,8 +565,8 @@ async def delete_one(cid: int, mid: int, chat_title: str, size: int = 0) -> bool
         except (TelegramForbiddenError, TelegramBadRequest) as e:
             if "not found" not in str(e).lower() and cid not in warned_no_perm:
                 warned_no_perm.add(cid)
-                await notify_owner(cid, f"⚠️ I can't delete messages in <b>{ui.e(chat_title)}</b>.\n"
-                                        f"Please give me the <i>Delete Messages</i> permission.")
+                await notify_owner(cid, f"The bot cannot delete messages in <b>{ui.e(chat_title)}</b>. "
+                                        f"Grant the Delete Messages permission.")
             logger.warning(f"cannot delete {mid} in {cid}: {e}")
             return False
         except Exception as e:
@@ -696,9 +697,9 @@ async def on_bot_membership(ev: types.ChatMemberUpdated):
                 if config.AUTO_CLEAN_ON_ADD:
                     bg(_auto_clean(chat.id, status_msg, owner))
                 else:
-                    await safe_edit(status_msg, f"<b>✅ Added to {ui.e(chat.title)}</b>\n{ui.SEP}\n"
-                                                f"🛡 New duplicates are removed automatically.\n"
-                                                f"Open the panel to clean old posts.",
+                    await safe_edit(status_msg, f"<b>Added to {ui.e(chat.title)}</b>\n\n"
+                                                f"New posts are checked automatically. Open the "
+                                                f"settings to clean existing posts.",
                                     ui.open_panel_kb(BOT_USERNAME, chat.id))
             elif not can_del and (not was_in or could_del):
                 await bot.send_message(owner, ui.need_permission_text(chat.title, ctype))
@@ -736,13 +737,13 @@ async def on_error(event: types.ErrorEvent):
 async def set_commands():
     private = [
         BotCommand(command="start", description="Main menu"),
-        BotCommand(command="chats", description="My channels & groups"),
+        BotCommand(command="chats", description="Your channels and groups"),
         BotCommand(command="stats", description="Statistics"),
-        BotCommand(command="help", description="How it works"),
+        BotCommand(command="help", description="How the bot works"),
     ]
     admins = [
-        BotCommand(command="clean", description="Clean history (add 'dry' to preview)"),
-        BotCommand(command="check", description="Reply to media: duplicate or original?"),
+        BotCommand(command="clean", description="Clean the chat history"),
+        BotCommand(command="check", description="Check a media message"),
     ]
     await bot.set_my_commands(private, scope=BotCommandScopeAllPrivateChats())
     await bot.set_my_commands(admins, scope=BotCommandScopeAllChatAdministrators())
@@ -793,7 +794,7 @@ async def main():
                 me = await bot.get_me()
                 BOT_USERNAME, BOT_ID = me.username, me.id
                 await set_commands()
-                logger.info(f"🚀 Running as @{BOT_USERNAME}")
+                logger.info(f"Running as @{BOT_USERNAME}")
                 backoff = 2
                 await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
                 break

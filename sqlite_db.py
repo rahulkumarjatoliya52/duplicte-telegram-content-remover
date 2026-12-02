@@ -91,7 +91,7 @@ class SqliteDatabase:
         self.conn.executescript(SCHEMA)
         self._expire()
         self.ok = True
-        logger.info(f"✅ Using SQLite database {self.path}")
+        logger.info(f"Using SQLite database {self.path}")
 
     def close(self):
         if self.conn:

@@ -241,7 +241,7 @@ async def fast_clean_chat(
         if d.upgrade:
             upgrades += 1
     for d in sorted(decisions, key=lambda x: (not x.upgrade, x.delete.mid))[:10]:
-        preview.append(f"#{d.delete.mid} {d.delete.label} ➜ #{d.keep.mid} {d.keep.label}")
+        preview.append(f"#{d.delete.mid} {d.delete.label} → #{d.keep.mid} {d.keep.label}")
 
     flagged = len(decisions)
     records: List[Dict[str, Any]] = []

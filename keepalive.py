@@ -44,7 +44,7 @@ async def start_web_server() -> web.AppRunner:
     runner = web.AppRunner(app)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", config.PORT).start()
-    logger.info(f"🌐 Health server listening on :{config.PORT}")
+    logger.info(f"Health server listening on :{config.PORT}")
     return runner
 
 
@@ -54,7 +54,7 @@ async def self_ping_loop():
         logger.warning("No public URL found. Set KEEPALIVE_URL (or use an external uptime monitor) "
                        "so free hosts do not put the bot to sleep.")
         return
-    logger.info(f"🔁 Self-ping every {config.PING_INTERVAL}s -> {url}/health")
+    logger.info(f"Self-ping every {config.PING_INTERVAL}s -> {url}/health")
     timeout = aiohttp.ClientTimeout(total=20)
     while True:
         try:

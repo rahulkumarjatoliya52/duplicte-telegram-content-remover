@@ -33,7 +33,7 @@ class MongoDatabase:
         if config.DROP_LEGACY_DATA:
             await self._drop_legacy()
         self.ok = True
-        logger.info("✅ Connected to MongoDB")
+        logger.info("Connected to MongoDB")
 
     async def _indexes(self):
         from pymongo.errors import OperationFailure
@@ -62,7 +62,7 @@ class MongoDatabase:
         for n in ("media_hashes", "bot_stats", "deletion_log", "monitored_chats"):
             if n in names:
                 await self.db.drop_collection(n)
-                logger.info(f"🧹 Dropped legacy collection: {n}")
+                logger.info(f"Dropped legacy collection: {n}")
 
     async def register_chat(self, chat_id: int, title: str, ctype: str, owner_id: int = 0):
         sets: Dict[str, Any] = {"title": title, "type": ctype}

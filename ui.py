@@ -6,7 +6,6 @@ from aiogram.types import InlineKeyboardButton as Btn, InlineKeyboardMarkup as M
 import config
 from duplicate_detector import FACTOR_NAMES, human_size
 
-SEP = "━━━━━━━━━━━━━━━━━━━━"
 PER_PAGE = 6
 
 
@@ -15,98 +14,81 @@ def e(v: Any) -> str:
 
 
 def icon(ctype: str) -> str:
-    return "📢" if ctype == "channel" else "👥"
+    return "Channel" if ctype == "channel" else "Group"
 
 
 def fmt_dt(dt) -> str:
     return dt.strftime("%d %b %Y, %H:%M UTC") if dt else "Never"
 
 
-def short(text: str, n: int = 26) -> str:
+def short(text: str, n: int = 30) -> str:
     text = text or "Untitled"
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
 def home_text(name: str) -> str:
     return (
-        f"<b>🧹 Duplicate Media Remover</b>\n{SEP}\n"
-        f"Hi <b>{e(name)}</b>! I remove duplicate photos, videos, audio and files from your "
-        f"channels and groups.\n\n"
-        f"🏆 Same video in 360p, 480p, 720p and 1080p? I keep the <b>best quality</b> "
-        f"and delete the rest.\n\n"
-        f"<b>Just one step</b>\n"
-        f"👇 Tap <b>Add to Channel</b> or <b>Add to Group</b> and confirm.\n"
-        f"That's it: I clean the old posts automatically, send you the progress and the "
-        f"report here, and keep removing new duplicates 24/7.\n\n"
-        f"🔒 <i>Your chats are private. Other users can never see or clean them.</i>"
+        "<b>Duplicate Media Remover</b>\n\n"
+        f"Hello {e(name)}. This bot removes duplicate photos, videos, audio and files from your "
+        "channels and groups, and keeps the best quality copy of each.\n\n"
+        "Add the bot to a channel or group to get started. Existing posts are cleaned "
+        "automatically, and new posts are checked as they arrive."
     )
 
 
 def help_text() -> str:
     return (
-        f"<b>📖 Help</b>\n{SEP}\n"
-        f"<b>Setup</b>\n"
-        f"• Tap <b>Add to Channel</b> or <b>Add to Group</b> and confirm\n"
-        f"• Old posts are cleaned automatically, new duplicates are removed 24/7\n"
-        f"• To clean again: <b>My Chats</b> ➜ choose a chat, or send <code>/clean</code> in it\n\n"
-        f"<b>What counts as a duplicate?</b>\n"
-        f"• 🆔 Same Telegram file (copy / forward / re-upload)\n"
-        f"• ⚖️ Exact same size <b>and</b> resolution <b>and</b> duration\n"
-        f"• ↪️ Forwarded from the same original post\n"
-        f"• 🎞 <b>Same video in another quality</b>: same length + same shape + same picture "
-        f"(thumbnail fingerprint) or same title\n"
-        f"• 🖼 Same photo in another size (picture fingerprint)\n"
-        f"• 🎵 Same song in another bitrate · 📄 <code>Movie.720p.mkv</code> vs <code>Movie.1080p.mkv</code>\n\n"
-        f"<b>Which copy stays?</b>\n"
-        f"• 🏆 <b>Best quality</b> (default): highest resolution, then bitrate, then size\n"
-        f"• 🕘 or <b>Oldest post</b> — choose per chat in its panel\n\n"
-        f"<b>Safety</b>\n"
-        f"• Different episode/part numbers or languages are never matched\n"
-        f"• Blank/black thumbnails are ignored, weak matches never delete anything\n"
-        f"• Always run a <b>Dry Run</b> first to see exactly what would go\n\n"
-        f"<b>Privacy &amp; storage</b>\n"
-        f"• History scans run in memory and store nothing\n"
-        f"• Kept files are remembered so re-posts are caught; old data expires automatically"
+        "<b>Help</b>\n\n"
+        "<b>Getting started</b>\n"
+        "1. Tap Add to Channel or Add to Group.\n"
+        "2. Confirm the admin rights.\n"
+        "3. The bot cleans the chat and sends you a report.\n\n"
+        "<b>Commands</b>\n"
+        "/start – Main menu\n"
+        "/chats – Your channels and groups\n"
+        "/stats – Statistics\n"
+        "/help – How the bot works\n\n"
+        "<b>In groups and channels</b>\n"
+        "/clean – Clean the chat history\n"
+        "/clean dry – Preview without deleting\n"
+        "/check – Check a media message (reply to it)\n\n"
+        "<b>Duplicate detection</b>\n"
+        "A post is a duplicate when it is the same file, a forward of the same post, or the same "
+        "media in another resolution, size or bitrate. Different episodes, parts and languages "
+        "are never matched.\n\n"
+        "<b>Which copy is kept</b>\n"
+        "The highest quality copy, or the oldest post if selected in the chat settings."
     )
 
 
 def about_text() -> str:
     return (
-        f"<b>ℹ️ About</b>\n{SEP}\n"
-        f"<b>Duplicate Media Remover</b>\n"
-        f"Safe multi-factor duplicate detection for Telegram channels and groups.\n\n"
-        f"🏆 Keeps the best quality copy\n"
-        f"🛡 Strict multi-factor matching with safety vetoes\n"
-        f"🔒 Per-user private chat list\n"
-        f"💾 Minimal database footprint\n"
-        f"🟢 Built to run 24/7"
+        "<b>About</b>\n\n"
+        "Duplicate Media Remover keeps Telegram channels and groups free of repeated media. "
+        "It compares files, forwards, thumbnails and titles, and keeps the highest quality copy.\n\n"
+        "Your chats are private: other users cannot see or manage them."
     )
 
 
 def group_help_text() -> str:
     return (
-        f"<b>🧹 Duplicate Media Remover</b>\n{SEP}\n"
-        f"I remove duplicate media here automatically.\n\n"
-        f"/clean <code>dry</code> – preview duplicates\n"
-        f"/clean – clean the history\n"
-        f"/check – check a replied media\n\n"
-        f"<i>Admins only. Make sure I have <b>Delete Messages</b> permission.</i>"
+        "<b>Duplicate Media Remover</b>\n"
+        "Duplicate media in this chat is removed automatically.\n\n"
+        "/clean – Clean the chat history\n"
+        "/clean dry – Preview without deleting\n"
+        "/check – Check a media message (reply to it)\n\n"
+        "Commands are available to admins. The bot needs the Delete Messages permission."
     )
 
 
 def chats_text(total: int, page: int) -> str:
     pages = max(1, -(-total // PER_PAGE))
     if total == 0:
-        return (
-            f"<b>📂 My Chats</b>\n{SEP}\n"
-            f"No chats yet.\n\n"
-            f"Add me as admin to a channel or group and it will appear here. "
-            f"Already added? Use <code>/clean &lt;chat_id&gt;</code>."
-        )
-    return (
-        f"<b>📂 My Chats</b>  ·  {total} total\n{SEP}\n"
-        f"Choose a chat to manage.  <i>Page {page + 1}/{pages}</i>"
-    )
+        return "<b>My chats</b>\n\nNo chats yet. Add the bot to a channel or group to see it here."
+    text = f"<b>My chats</b> ({total})\nSelect a chat to manage it."
+    if pages > 1:
+        text += f"\nPage {page + 1} of {pages}"
+    return text
 
 
 def keep_of(chat: Dict[str, Any]) -> str:
@@ -118,50 +100,48 @@ def similar_of(chat: Dict[str, Any]) -> bool:
 
 
 def settings_lines(chat: Dict[str, Any]) -> str:
-    keep = "🏆 Best quality" if keep_of(chat) == "best" else "🕘 Oldest post"
-    sim = "✅ On" if similar_of(chat) else "❌ Off (exact copies only)"
-    return f"⚙️ Keep: <b>{keep}</b>\n🎚 Other-quality copies: <b>{sim}</b>"
+    keep = "Best quality" if keep_of(chat) == "best" else "Oldest post"
+    sim = "On" if similar_of(chat) else "Off"
+    return f"Keep: <b>{keep}</b>\nOther-quality copies: <b>{sim}</b>"
 
 
 def panel_text(chat: Dict[str, Any], records: int) -> str:
     return (
-        f"<b>{icon(chat.get('type'))} {e(chat.get('title'))}</b>\n{SEP}\n"
-        f"🆔 <code>{chat['chat_id']}</code>\n"
-        f"🗑 Duplicates removed: <b>{chat.get('deleted', 0)}</b>\n"
-        f"💾 Space freed: <b>{human_size(chat.get('freed', 0) or 0)}</b>\n"
-        f"🕘 Last clean: {fmt_dt(chat.get('last_clean'))}\n"
-        f"🧠 Remembered files: <b>{records}</b>\n\n"
-        f"{settings_lines(chat)}\n\n"
-        f"<i>Tip: run a Dry Run first. Nothing is deleted until you confirm.</i>"
+        f"<b>{e(chat.get('title'))}</b>\n"
+        f"{icon(chat.get('type'))} · <code>{chat['chat_id']}</code>\n\n"
+        f"Duplicates removed: <b>{chat.get('deleted', 0)}</b>\n"
+        f"Space freed: <b>{human_size(chat.get('freed', 0) or 0)}</b>\n"
+        f"Last clean: {fmt_dt(chat.get('last_clean'))}\n"
+        f"Remembered files: <b>{records}</b>\n\n"
+        f"{settings_lines(chat)}"
     )
 
 
 def confirm_text(chat: Dict[str, Any], limit: int) -> str:
-    scope = f"the last <b>{limit}</b> messages" if limit else "the <b>full history</b>"
+    scope = f"last {limit} messages" if limit else "full history"
+    kept = "The best quality copy" if keep_of(chat) == "best" else "The oldest post"
     return (
-        f"<b>⚠️ Confirm clean</b>\n{SEP}\n"
+        "<b>Confirm clean</b>\n\n"
         f"Chat: <b>{e(chat.get('title'))}</b>\n"
         f"Scope: {scope}\n\n"
         f"{settings_lines(chat)}\n\n"
-        f"Duplicates will be deleted permanently. "
-        f"{'The best quality copy' if keep_of(chat) == 'best' else 'The oldest copy'} of every file stays.\n"
-        f"<i>Not sure? Run a Dry Run first.</i>"
+        f"Duplicates are deleted permanently. {kept} of each file is kept. "
+        "Run a dry run first to review the result."
     )
 
 
 def reset_text(chat: Dict[str, Any], records: int) -> str:
     return (
-        f"<b>🗑 Reset stored data</b>\n{SEP}\n"
-        f"Chat: <b>{e(chat.get('title'))}</b>\n"
-        f"This forgets <b>{records}</b> remembered files. No messages are deleted.\n"
-        f"Live detection will restart from new posts."
+        "<b>Reset data</b>\n\n"
+        f"This removes {records} remembered files for <b>{e(chat.get('title'))}</b>. "
+        "No messages are deleted. Detection continues with new posts."
     )
 
 
 PHASES = {
-    "scan": ("1/3", "📨 Reading messages", "Scanned"),
-    "pictures": ("2/3", "🔬 Comparing pictures", "Thumbnails checked"),
-    "delete": ("3/3", "🗑 Deleting duplicates", "Processed"),
+    "scan": ("1", "Reading messages", "Scanned"),
+    "pictures": ("2", "Comparing thumbnails", "Checked"),
+    "delete": ("3", "Deleting duplicates", "Processed"),
 }
 
 
@@ -169,72 +149,72 @@ def progress_text(phase: str, done: int, total: int, media: int, found: int, dry
     pct = min(round(done / total * 100), 100) if total else 100
     filled = pct // 10
     bar = "█" * filled + "░" * (10 - filled)
-    title = "🧪 Dry run in progress" if dry else "🧹 Cleaning in progress"
+    title = "Dry run in progress" if dry else "Cleaning in progress"
     step, what, unit = PHASES.get(phase, PHASES["scan"])
     text = (
-        f"<b>{title}</b>\n{SEP}\n"
-        f"Step {step}: <b>{what}</b>\n"
-        f"<code>{bar}</code>  {pct}%\n\n"
-        f"🔢 {unit}: <b>{done}/{total}</b>\n"
-        f"📁 Media found: <b>{media}</b>"
+        f"<b>{title}</b>\n"
+        f"Step {step} of 3: {what}\n\n"
+        f"<code>{bar}</code> {pct}%\n\n"
+        f"{unit}: {done} of {total}\n"
+        f"Media found: {media}"
     )
     if phase == "delete":
-        text += f"\n🗑 Deleted: <b>{found}</b>"
+        text += f"\nDeleted: {found}"
     return text
 
 
 def starting_text(dry: bool) -> str:
-    return f"<b>{'🧪 Dry run' if dry else '🧹 Clean'} starting…</b>\n<i>Preparing scan</i>"
+    return f"<b>{'Starting dry run' if dry else 'Starting clean'}</b>\nPreparing the scan."
 
 
 def report_text(res: Dict[str, Any], title: str, remembered: int = 0) -> str:
+    dry = res["dry_run"]
     types = res.get("type_counts", {})
     factors = res.get("factor_counts", {})
-    t_lines = "\n".join(f"  • {k.title()}: {v}" for k, v in types.items()) or "  • none"
-    f_lines = "\n".join(f"  • {FACTOR_NAMES.get(k, k)}: {v}" for k, v in factors.items()) or "  • none"
-    head = "🧪 Dry run complete" if res["dry_run"] else ("⏹ Clean stopped" if res.get("cancelled") else "🎉 All done!")
-    key = "Would be deleted" if res["dry_run"] else "Deleted"
-    count = res["duplicates_flagged"] if res["dry_run"] else res["duplicates_deleted"]
+    head = "Dry run complete" if dry else ("Clean stopped" if res.get("cancelled") else "Clean complete")
+    count = res["duplicates_flagged"] if dry else res["duplicates_deleted"]
     text = (
-        f"<b>{head}</b>\n{SEP}\n"
+        f"<b>{head}</b>\n"
         f"{e(title)}\n\n"
-        f"📨 Scanned: <b>{res['total_scanned']}</b>\n"
-        f"📁 Media: <b>{res['total_media']}</b>\n"
-        f"🗑 {key}: <b>{count}</b>\n"
-        f"🏆 Better copy kept instead: <b>{res.get('quality_upgrades', 0)}</b>\n"
-        f"💎 Files kept: <b>{res['originals_kept']}</b>\n"
-        f"💾 {'Space to free' if res['dry_run'] else 'Space freed'}: <b>{human_size(res.get('freed_bytes', 0))}</b>\n"
-        f"⏱ Time: <b>{res['elapsed_seconds']}s</b>\n\n"
-        f"<b>Types</b>\n{t_lines}\n\n<b>Matched by</b>\n{f_lines}"
+        f"Messages scanned: {res['total_scanned']}\n"
+        f"Media files: {res['total_media']}\n"
+        f"{'To be deleted' if dry else 'Deleted'}: <b>{count}</b>\n"
+        f"Replaced by a better copy: {res.get('quality_upgrades', 0)}\n"
+        f"Files kept: {res['originals_kept']}\n"
+        f"{'Space to free' if dry else 'Space freed'}: <b>{human_size(res.get('freed_bytes', 0))}</b>\n"
+        f"Time: {res['elapsed_seconds']} s"
     )
-    if res["dry_run"] and res.get("preview"):
+    if types:
+        text += "\n\n<b>By type</b>\n" + "\n".join(f"{k.replace('_', ' ').capitalize()}: {v}"
+                                                   for k, v in types.items())
+    if factors:
+        text += "\n\n<b>Matched by</b>\n" + "\n".join(f"{FACTOR_NAMES.get(k, k)}: {v}"
+                                                      for k, v in factors.items())
+    if dry and res.get("preview"):
         sample = "\n".join(f"<code>{e(p)}</code>" for p in res["preview"][:8])
-        text += f"\n\n<b>Sample</b> (deleted ➜ kept)\n{sample}"
-    keep = "best quality" if res.get("keep", "best") == "best" else "oldest post"
-    text += f"\n\n<i>Kept: {keep} · other-quality copies {'on' if res.get('similar', True) else 'off'}</i>"
-    if not res["dry_run"]:
-        if not res.get("cancelled"):
-            text += (f"\n\n🛡 <b>Now watching new posts 24/7.</b> "
-                     f"{remembered} kept files remembered, so re-posts are caught too.")
+        text += f"\n\n<b>Examples</b> (deleted → kept)\n{sample}"
+    if not dry and not res.get("cancelled"):
+        text += (f"\n\nNew posts are now monitored. {remembered} files are remembered "
+                 "to detect reposts.")
     return text
 
 
 def stats_text(mine: Dict[str, Any], glob: Optional[Dict[str, Any]] = None) -> str:
     text = (
-        f"<b>📊 Your Statistics</b>\n{SEP}\n"
-        f"📂 Chats: <b>{mine.get('chats', 0)}</b>\n"
-        f"🗑 Duplicates removed: <b>{mine.get('deleted', 0)}</b>\n"
-        f"💾 Space freed: <b>{human_size(mine.get('freed', 0) or 0)}</b>"
+        "<b>Statistics</b>\n\n"
+        f"Chats: {mine.get('chats', 0)}\n"
+        f"Duplicates removed: {mine.get('deleted', 0)}\n"
+        f"Space freed: {human_size(mine.get('freed', 0) or 0)}"
     )
     if glob:
         size = f"{glob['size_mb']} MB" if glob["size_mb"] >= 0 else "n/a"
         text += (
-            f"\n\n<b>🌐 Global (owner only)</b>\n"
-            f"👤 Users: <b>{glob['users']}</b>\n"
-            f"📂 Chats: <b>{glob['chats']}</b>\n"
-            f"🗑 Removed: <b>{glob['deleted']}</b>\n"
-            f"💾 Records: <b>{glob['records']}</b>\n"
-            f"🗄 Database: <b>{size}</b> / 512 MB"
+            "\n\n<b>All users</b>\n"
+            f"Users: {glob['users']}\n"
+            f"Chats: {glob['chats']}\n"
+            f"Duplicates removed: {glob['deleted']}\n"
+            f"Stored records: {glob['records']}\n"
+            f"Database size: {size}"
         )
     return text
 
@@ -249,115 +229,113 @@ def add_group_url(bot_username: str) -> str:
 
 def home_kb(bot_username: str) -> Markup:
     return Markup(inline_keyboard=[
-        [Btn(text="➕ Add to Channel", url=add_channel_url(bot_username))],
-        [Btn(text="➕ Add to Group", url=add_group_url(bot_username))],
-        [Btn(text="📂 My Chats", callback_data="nav:chats:0"), Btn(text="📊 Stats", callback_data="nav:stats")],
-        [Btn(text="📖 Help", callback_data="nav:help"), Btn(text="ℹ️ About", callback_data="nav:about")],
+        [Btn(text="Add to Channel", url=add_channel_url(bot_username)),
+         Btn(text="Add to Group", url=add_group_url(bot_username))],
+        [Btn(text="My Chats", callback_data="nav:chats:0"), Btn(text="Statistics", callback_data="nav:stats")],
+        [Btn(text="Help", callback_data="nav:help"), Btn(text="About", callback_data="nav:about")],
     ])
 
 
 def added_text(title: str, chat_id: int = 0) -> str:
     return (
-        f"<b>✅ Added to {e(title)}</b>\n{SEP}\n"
-        f"🆔 <code>{chat_id}</code>\n"
-        f"🧹 Cleaning starts automatically in a moment.\n"
-        f"<i>I'll show the progress right here.</i>"
+        f"<b>Added to {e(title)}</b>\n"
+        f"Chat ID: <code>{chat_id}</code>\n\n"
+        "Cleaning starts in a moment. Progress is shown in this message."
     )
 
 
 def need_permission_text(title: str, ctype: str) -> str:
     where = "channel" if ctype == "channel" else "group"
+    rights = "Delete Messages and Post Messages" if ctype == "channel" else "Delete Messages"
     return (
-        f"<b>⚠️ Almost done: {e(title)}</b>\n{SEP}\n"
-        f"I'm in the {where}, but I can't delete messages yet.\n\n"
-        f"<b>Fix (10 seconds)</b>\n"
-        f"1️⃣ Open the {where} ➜ Administrators ➜ me\n"
-        f"2️⃣ Turn ON <b>Delete Messages</b>"
-        + (" and <b>Post Messages</b>" if ctype == "channel" else "") + " ➜ Save\n\n"
-        f"✨ I'll start cleaning <b>automatically</b> as soon as you save."
+        f"<b>Permission required: {e(title)}</b>\n\n"
+        f"The bot cannot delete messages in this {where} yet.\n\n"
+        f"1. Open the {where} settings and select Administrators.\n"
+        f"2. Select this bot and enable {rights}.\n"
+        "3. Save.\n\n"
+        "Cleaning starts automatically after you save."
     )
 
 
 def error_text(kind: str, detail: str = "", ctype: str = "") -> str:
     if kind == "perm":
-        body = ("I can't delete messages here.\n\n<b>Fix:</b> make me an admin with the "
-                "<b>Delete Messages</b> permission, then tap <b>Try again</b>.")
+        body = ("The bot cannot delete messages in this chat. Grant the Delete Messages permission "
+                "and tap Try again.")
     elif kind == "access":
-        extra = " and <b>Post Messages</b>" if ctype == "channel" else ""
-        body = (f"I can't read this chat.\n\n<b>Fix:</b> make sure I'm still an admin with "
-                f"<b>Delete Messages</b>{extra}, then tap <b>Try again</b>.")
+        extra = " and Post Messages" if ctype == "channel" else ""
+        body = ("The bot cannot access this chat. Make sure it is still an admin with Delete Messages"
+                f"{extra}, then tap Try again.")
     else:
-        body = f"Something went wrong:\n<code>{e(detail[:200])}</code>\n\nTap <b>Try again</b>. Nothing was lost."
-    return f"<b>❌ Couldn't clean</b>\n{SEP}\n{body}"
+        body = f"An unexpected error occurred:\n<code>{e(detail[:200])}</code>\n\nTap Try again to continue."
+    return f"<b>Clean failed</b>\n\n{body}"
 
 
 def error_kb(chat_id: int) -> Markup:
     return Markup(inline_keyboard=[
-        [Btn(text="🔄 Try again", callback_data=f"run:{chat_id}:0")],
-        [Btn(text="« Chat panel", callback_data=f"chat:{chat_id}")],
+        [Btn(text="Try again", callback_data=f"run:{chat_id}:0")],
+        [Btn(text="‹ Chat settings", callback_data=f"chat:{chat_id}")],
     ])
 
 
 def back_kb(target: str = "home") -> Markup:
-    return Markup(inline_keyboard=[[Btn(text="« Back", callback_data=f"nav:{target}")]])
+    return Markup(inline_keyboard=[[Btn(text="‹ Back", callback_data=f"nav:{target}")]])
 
 
 def chats_kb(chats: List[Dict[str, Any]], page: int, total: int) -> Markup:
-    rows = [[Btn(text=f"{icon(c.get('type'))} {short(c.get('title'))}", callback_data=f"chat:{c['chat_id']}")]
-            for c in chats]
+    rows = [[Btn(text=short(c.get("title")), callback_data=f"chat:{c['chat_id']}")] for c in chats]
     nav = []
     if page > 0:
-        nav.append(Btn(text="‹ Prev", callback_data=f"nav:chats:{page - 1}"))
+        nav.append(Btn(text="‹ Previous", callback_data=f"nav:chats:{page - 1}"))
     if (page + 1) * PER_PAGE < total:
         nav.append(Btn(text="Next ›", callback_data=f"nav:chats:{page + 1}"))
     if nav:
         rows.append(nav)
-    rows.append([Btn(text="« Back", callback_data="nav:home")])
+    rows.append([Btn(text="‹ Back", callback_data="nav:home")])
     return Markup(inline_keyboard=rows)
 
 
 def panel_kb(chat_id: int, chat: Optional[Dict[str, Any]] = None) -> Markup:
     chat = chat or {}
-    keep_btn = "⚙️ Keep: 🏆 Best quality" if keep_of(chat) == "best" else "⚙️ Keep: 🕘 Oldest post"
-    sim_btn = "🎚 Other qualities: ON" if similar_of(chat) else "🎚 Other qualities: OFF"
+    keep_btn = "Keep: Best quality" if keep_of(chat) == "best" else "Keep: Oldest post"
+    sim_btn = "Other qualities: On" if similar_of(chat) else "Other qualities: Off"
     return Markup(inline_keyboard=[
-        [Btn(text=keep_btn, callback_data=f"opt:{chat_id}:keep")],
-        [Btn(text=sim_btn, callback_data=f"opt:{chat_id}:sim")],
-        [Btn(text="🧪 Dry Run (full history)", callback_data=f"dry:{chat_id}:0")],
-        [Btn(text="🧹 Clean full history", callback_data=f"ask:{chat_id}:0")],
-        [Btn(text="🕘 Last 500", callback_data=f"ask:{chat_id}:500"),
-         Btn(text="🕘 Last 2000", callback_data=f"ask:{chat_id}:2000")],
-        [Btn(text="🗑 Reset data", callback_data=f"rst:{chat_id}"),
-         Btn(text="🔄 Refresh", callback_data=f"chat:{chat_id}")],
-        [Btn(text="« My Chats", callback_data="nav:chats:0")],
+        [Btn(text=keep_btn, callback_data=f"opt:{chat_id}:keep"),
+         Btn(text=sim_btn, callback_data=f"opt:{chat_id}:sim")],
+        [Btn(text="Dry run", callback_data=f"dry:{chat_id}:0"),
+         Btn(text="Clean history", callback_data=f"ask:{chat_id}:0")],
+        [Btn(text="Last 500", callback_data=f"ask:{chat_id}:500"),
+         Btn(text="Last 2000", callback_data=f"ask:{chat_id}:2000")],
+        [Btn(text="Reset data", callback_data=f"rst:{chat_id}"),
+         Btn(text="Refresh", callback_data=f"chat:{chat_id}")],
+        [Btn(text="‹ My Chats", callback_data="nav:chats:0")],
     ])
 
 
 def confirm_kb(chat_id: int, limit: int) -> Markup:
     return Markup(inline_keyboard=[
-        [Btn(text="✅ Yes, delete duplicates", callback_data=f"run:{chat_id}:{limit}")],
-        [Btn(text="🧪 Dry run first", callback_data=f"dry:{chat_id}:{limit}"),
-         Btn(text="✖ Cancel", callback_data=f"chat:{chat_id}")],
+        [Btn(text="Delete duplicates", callback_data=f"run:{chat_id}:{limit}")],
+        [Btn(text="Dry run first", callback_data=f"dry:{chat_id}:{limit}"),
+         Btn(text="Cancel", callback_data=f"chat:{chat_id}")],
     ])
 
 
 def reset_kb(chat_id: int) -> Markup:
     return Markup(inline_keyboard=[
-        [Btn(text="✅ Reset now", callback_data=f"rstok:{chat_id}"), Btn(text="✖ Cancel", callback_data=f"chat:{chat_id}")],
+        [Btn(text="Reset", callback_data=f"rstok:{chat_id}"), Btn(text="Cancel", callback_data=f"chat:{chat_id}")],
     ])
 
 
 def progress_kb(chat_id: int) -> Markup:
-    return Markup(inline_keyboard=[[Btn(text="⏹ Stop", callback_data=f"stop:{chat_id}")]])
+    return Markup(inline_keyboard=[[Btn(text="Stop", callback_data=f"stop:{chat_id}")]])
 
 
 def report_kb(chat_id: int, dry: bool, limit: int, has_dups: bool) -> Markup:
     rows = []
     if dry and has_dups:
-        rows.append([Btn(text="✅ Delete these duplicates", callback_data=f"run:{chat_id}:{limit}")])
-    rows.append([Btn(text="« Chat panel", callback_data=f"chat:{chat_id}")])
+        rows.append([Btn(text="Delete these duplicates", callback_data=f"run:{chat_id}:{limit}")])
+    rows.append([Btn(text="‹ Chat settings", callback_data=f"chat:{chat_id}")])
     return Markup(inline_keyboard=rows)
 
 
 def open_panel_kb(bot_username: str, chat_id: int) -> Markup:
-    return Markup(inline_keyboard=[[Btn(text="📂 Open panel", url=f"https://t.me/{bot_username}?start=chats")]])
+    return Markup(inline_keyboard=[[Btn(text="Open settings", url=f"https://t.me/{bot_username}?start=chats")]])
