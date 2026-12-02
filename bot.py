@@ -255,7 +255,7 @@ async def chats_view(user_id: int, page: int):
     return ui.chats_text(total, page), ui.chats_kb(docs, page, total)
 
 
-@dp.message(Command("start", "menu"), PRIVATE)
+@dp.message(Command("start"), PRIVATE)
 async def cmd_start(m: types.Message, command: CommandObject):
     arg = (command.args or "").strip().lower()
     if arg == "help":
@@ -280,37 +280,10 @@ async def cmd_help(m: types.Message):
         await grp_reply(m, ui.group_help_text())
 
 
-@dp.message(Command("about"), PRIVATE)
-async def cmd_about(m: types.Message):
-    await dm_reply(m, ui.about_text(), ui.back_kb())
-
-
-@dp.message(Command("commands"), PRIVATE)
-async def cmd_commands(m: types.Message):
-    await dm_reply(m, ui.commands_text(), ui.back_kb())
-
-
 @dp.message(Command("chats"), PRIVATE)
 async def cmd_chats(m: types.Message):
     text, kb = await chats_view(m.from_user.id, 0)
     await dm_reply(m, text, kb)
-
-
-@dp.message(Command("ping"))
-async def cmd_ping(m: types.Message):
-    t0 = time.time()
-    r = await m.answer("🏓 …")
-    ms = int((time.time() - t0) * 1000)
-    up = int(time.time() - keepalive.START_TIME)
-    h, rem = divmod(up, 3600)
-    text = (f"<b>🏓 Pong</b>\n{ui.SEP}\n⚡ Latency: <b>{ms} ms</b>\n"
-            f"⏱ Uptime: <b>{h}h {rem // 60}m</b>\n🗄 Database: <b>{'online' if db.ok else 'offline'}</b>")
-    await safe_edit(r, text)
-    if m.chat.type == ChatType.PRIVATE:
-        tidy.track(m.chat.id, m.message_id, r.message_id)
-        await tidy.done(m.chat.id, {r.message_id})
-    else:
-        vanish(m.chat.id, [m.message_id, r.message_id])
 
 
 @dp.message(Command("stats"), PRIVATE)
@@ -318,16 +291,6 @@ async def cmd_stats(m: types.Message):
     mine = await db.owner_stats(m.from_user.id)
     glob = await db.global_stats() if m.from_user.id in config.OWNER_IDS else None
     await dm_reply(m, ui.stats_text(mine, glob), ui.back_kb())
-
-
-@dp.message(Command("stats"), GROUPS)
-async def cmd_stats_group(m: types.Message):
-    if not await msg_admin(m):
-        await grp_reply(m, "⛔ Admins only.", ttl=15)
-        return
-    await ensure_registered(m.chat)
-    doc = await db.get_chat(m.chat.id) or {}
-    await grp_reply(m, ui.group_stats_text(doc, await db.count_records(m.chat.id)))
 
 
 @dp.message(Command("clean"))
@@ -371,61 +334,6 @@ async def channel_clean(m: types.Message, command: CommandObject):
     status = await bot.send_message(m.chat.id, ui.starting_text(dry))
     doc = await db.get_chat(m.chat.id) or {}
     launch_clean(m.chat.id, status, dry, limit, doc.get("owner_id", 0), private=False)
-
-
-@dp.message(Command("reset"))
-async def cmd_reset(m: types.Message, command: CommandObject):
-    if m.chat.type == ChatType.PRIVATE:
-        _dry, cid, _l = parse_args(command.args)
-        if cid is None:
-            await dm_reply(m, "Use <b>My Chats ➜ Reset data</b>, or <code>/reset &lt;chat_id&gt;</code>.", ui.back_kb())
-            return
-        doc = await prepare_chat(cid, m.from_user.id) if await can_manage(cid, m.from_user.id) else None
-        if not doc:
-            await dm_reply(m, "⛔ You must be an admin of that chat.")
-            return
-        await dm_reply(m, ui.reset_text(doc, await db.count_records(cid)), ui.reset_kb(cid))
-        return
-    if not await msg_admin(m):
-        await grp_reply(m, "⛔ Admins only.", ttl=15)
-        return
-    n = await db.wipe_records(m.chat.id)
-    await grp_reply(m, f"✅ Stored data cleared ({n} records). Live detection restarts from new posts.")
-
-
-@dp.channel_post(Command("reset"))
-async def channel_reset(m: types.Message):
-    n = await db.wipe_records(m.chat.id)
-    try:
-        await m.delete()
-    except Exception:
-        pass
-    r = await bot.send_message(m.chat.id, f"✅ Stored data cleared ({n} records).")
-    vanish(m.chat.id, [r.message_id], max(config.GROUP_REPLY_TTL, 10))
-
-
-@dp.message(Command("del", "delete"), GROUPS)
-async def cmd_del(m: types.Message):
-    if not await msg_admin(m):
-        await grp_reply(m, "⛔ Admins only.", ttl=15)
-        return
-    if not m.reply_to_message:
-        await grp_reply(m, "Reply to the message you want to delete with /del.", ttl=15)
-        return
-    await safe_delete(m.chat.id, [m.reply_to_message.message_id, m.message_id])
-
-
-@dp.message(Command("purge"), GROUPS)
-async def cmd_purge(m: types.Message, command: CommandObject):
-    if not await msg_admin(m):
-        await grp_reply(m, "⛔ Admins only.", ttl=15)
-        return
-    arg = (command.args or "").strip()
-    if not arg.isdigit() or not 0 < int(arg) <= 200:
-        await grp_reply(m, "Usage: <code>/purge 20</code> (1–200)", ttl=15)
-        return
-    n = int(arg)
-    await safe_delete(m.chat.id, list(range(max(1, m.message_id - n), m.message_id + 1)))
 
 
 @dp.message(Command("check"), GROUPS)
@@ -569,8 +477,6 @@ async def on_callback(q: types.CallbackQuery):
                 await edit(msg, ui.stats_text(mine, glob), ui.back_kb())
             elif where == "help":
                 await edit(msg, ui.help_text(), ui.back_kb())
-            elif where == "cmds":
-                await edit(msg, ui.commands_text(), ui.back_kb())
             elif where == "about":
                 await edit(msg, ui.about_text(), ui.back_kb())
 
@@ -824,25 +730,14 @@ async def on_error(event: types.ErrorEvent):
 
 async def set_commands():
     private = [
-        BotCommand(command="menu", description="Main menu"),
+        BotCommand(command="start", description="Main menu"),
         BotCommand(command="chats", description="My channels & groups"),
-        BotCommand(command="clean", description="Clean a chat"),
-        BotCommand(command="reset", description="Wipe stored data of a chat"),
         BotCommand(command="stats", description="Statistics"),
         BotCommand(command="help", description="How it works"),
-        BotCommand(command="commands", description="All commands"),
-        BotCommand(command="about", description="About the bot"),
-        BotCommand(command="ping", description="Bot status"),
     ]
     admins = [
         BotCommand(command="clean", description="Clean history (add 'dry' to preview)"),
         BotCommand(command="check", description="Reply to media: duplicate or original?"),
-        BotCommand(command="reset", description="Wipe stored data"),
-        BotCommand(command="stats", description="Chat statistics"),
-        BotCommand(command="del", description="Reply to delete a message"),
-        BotCommand(command="purge", description="Delete last N messages"),
-        BotCommand(command="help", description="Help"),
-        BotCommand(command="ping", description="Bot status"),
     ]
     await bot.set_my_commands(private, scope=BotCommandScopeAllPrivateChats())
     await bot.set_my_commands(admins, scope=BotCommandScopeAllChatAdministrators())

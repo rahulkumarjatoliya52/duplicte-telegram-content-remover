@@ -14,8 +14,8 @@ Telegram bot that removes duplicate photos, videos, audio, documents, GIFs and v
 1. Open the bot, send `/start`, tap **Add to Channel** or **Add to Group**.
 2. Confirm. Progress and the report are sent to you in private chat.
 
-Commands: `/menu /chats /clean /reset /stats /help /commands /about /ping`
-In groups/channels (admins): `/clean [dry] [N]`, `/reset`, `/check`, `/del`, `/purge N`, `/stats`.
+Commands: `/start /chats /stats /help`
+In groups/channels (admins): `/clean [dry] [N]`, `/check`.
 
 ## Setup
 ```bash

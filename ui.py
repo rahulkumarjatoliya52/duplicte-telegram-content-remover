@@ -46,13 +46,9 @@ def help_text() -> str:
     return (
         f"<b>📖 Help</b>\n{SEP}\n"
         f"<b>Setup</b>\n"
-        f"• Add the bot to your channel/group as admin\n"
-        f"• Enable <i>Delete Messages</i> and save\n"
-        f"• New duplicates are then removed automatically\n\n"
-        f"<b>Cleaning old history</b>\n"
-        f"• Open <b>My Chats</b> ➜ choose a chat ➜ <b>Dry Run</b>\n"
-        f"• Review the report, then press <b>Clean</b>\n"
-        f"• Or send <code>/clean</code> in the chat itself\n\n"
+        f"• Tap <b>Add to Channel</b> or <b>Add to Group</b> and confirm\n"
+        f"• Old posts are cleaned automatically, new duplicates are removed 24/7\n"
+        f"• To clean again: <b>My Chats</b> ➜ choose a chat, or send <code>/clean</code> in it\n\n"
         f"<b>What counts as a duplicate?</b>\n"
         f"• 🆔 Same Telegram file (copy / forward / re-upload)\n"
         f"• ⚖️ Exact same size <b>and</b> resolution <b>and</b> duration\n"
@@ -87,34 +83,13 @@ def about_text() -> str:
     )
 
 
-def commands_text() -> str:
-    return (
-        f"<b>⌨️ Commands</b>\n{SEP}\n"
-        f"<b>Private chat</b>\n"
-        f"/menu – main menu\n"
-        f"/chats – your chats\n"
-        f"/clean – pick a chat to clean\n"
-        f"/clean <code>&lt;chat_id&gt; [dry] [N]</code> – clean a specific chat\n"
-        f"/reset <code>&lt;chat_id&gt;</code> – wipe stored data of a chat\n"
-        f"/stats – your statistics\n"
-        f"/ping – bot status\n\n"
-        f"<b>Groups &amp; channels (admins)</b>\n"
-        f"/clean [dry] [N] – clean history (dry = report only)\n"
-        f"/reset – wipe stored data\n"
-        f"/check – reply to media: duplicate or original?\n"
-        f"/del – reply to a message to delete it\n"
-        f"/purge <code>N</code> – delete last N messages"
-    )
-
-
 def group_help_text() -> str:
     return (
         f"<b>🧹 Duplicate Media Remover</b>\n{SEP}\n"
         f"I remove duplicate media here automatically.\n\n"
         f"/clean <code>dry</code> – preview duplicates\n"
         f"/clean – clean the history\n"
-        f"/check – check a replied media\n"
-        f"/reset – wipe stored data\n\n"
+        f"/check – check a replied media\n\n"
         f"<i>Admins only. Make sure I have <b>Delete Messages</b> permission.</i>"
     )
 
@@ -262,15 +237,6 @@ def stats_text(mine: Dict[str, Any], glob: Optional[Dict[str, Any]] = None) -> s
             f"🗄 Database: <b>{size}</b> / 512 MB"
         )
     return text
-
-
-def group_stats_text(chat: Dict[str, Any], records: int) -> str:
-    return (
-        f"<b>📊 Chat statistics</b>\n{SEP}\n"
-        f"🗑 Duplicates removed: <b>{chat.get('deleted', 0)}</b>\n"
-        f"🧠 Remembered files: <b>{records}</b>\n"
-        f"🕘 Last clean: {fmt_dt(chat.get('last_clean'))}"
-    )
 
 
 def add_channel_url(bot_username: str) -> str:
