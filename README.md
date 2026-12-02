@@ -13,10 +13,13 @@ Telegram bot that removes duplicate **photos, videos, audio, documents, GIFs and
 - **24/7 uptime:** built-in web server (`/health`), self-ping, auto-restart supervisor with backoff, Docker healthcheck.
 - **Professional UI:** inline menus, chat panels, progress bar with ⏹ Stop, dry-run reports with a one-tap "Delete these duplicates", confirmation before any destructive action.
 
-## Using it
-1. Add the bot to your channel/group as admin with **Delete Messages**.
-2. Open the bot in private chat ➜ **My Chats** ➜ pick the chat.
-3. **Dry Run** ➜ review ➜ **Delete these duplicates** (or **Clean**).
+## Using it (zero setup)
+1. Open the bot ➜ `/start` ➜ tap **➕ Add to Channel** or **➕ Add to Group** and confirm.
+2. That's it. You get "✅ Added", the same message turns into a live progress bar, then the report
+   (or an error with the exact fix and a **🔄 Try again** button). New posts are watched 24/7.
+   Added without the *Delete Messages* right? The bot tells you how to fix it and starts by itself once you save.
+
+Want to review first? Set `AUTO_CLEAN_ON_ADD=False` and use **My Chats ➜ Dry Run ➜ Delete these duplicates**.
 
 Commands: `/menu /chats /clean /reset /stats /help /commands /about /ping`
 In groups/channels (admins): `/clean [dry] [N]`, `/reset`, `/check`, `/del`, `/purge N`, `/stats`.

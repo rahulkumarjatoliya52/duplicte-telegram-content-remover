@@ -89,5 +89,10 @@ PORT = _int("PORT", 8080)
 KEEPALIVE_URL = os.getenv("KEEPALIVE_URL", "").strip()
 PING_INTERVAL = _int("PING_INTERVAL", 240)  # seconds
 
+# ---------------- Zero-setup ---------------- #
+# Start cleaning the full history automatically as soon as the bot is added as admin
+# (progress + result are sent to the person who added it). New posts are always watched.
+AUTO_CLEAN_ON_ADD = _bool("AUTO_CLEAN_ON_ADD", "True")
+
 # ---------------- Jobs ---------------- #
 MAX_PARALLEL_CLEANS = _int("MAX_PARALLEL_CLEANS", 2)

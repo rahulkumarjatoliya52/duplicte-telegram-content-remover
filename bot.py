@@ -499,9 +499,10 @@ async def run_clean_job(target: int, status: types.Message, dry: bool, limit: in
         return
     active_jobs.add(target)
     try:
+        fail_kb = ui.error_kb(target) if private else None
+        ctype = (await db.get_chat(target) or {}).get("type", "")
         if not dry and not await bot_can_delete(target):
-            await safe_edit(status, "⚠️ <b>I can't delete messages here.</b>\nMake me an admin with the "
-                                    "<i>Delete Messages</i> permission, then try again.", back)
+            await safe_edit(status, ui.error_text("perm"), fail_kb)
             return
         if job_sem.locked():
             await safe_edit(status, "⏳ <b>Queued</b>\nOther cleans are running. Yours starts automatically.")
@@ -509,7 +510,7 @@ async def run_clean_job(target: int, status: types.Message, dry: bool, limit: in
             await safe_edit(status, ui.starting_text(dry), ui.progress_kb(target))
             latest = await latest_message_id(target, status)
             if not latest:
-                await safe_edit(status, "❌ I can't access this chat. Make sure I'm an admin there.", back)
+                await safe_edit(status, ui.error_text("access", ctype=ctype), fail_kb)
                 return
             min_id = max(1, latest - limit) if limit else 1
             st = await chat_settings(target)
@@ -545,7 +546,7 @@ async def run_clean_job(target: int, status: types.Message, dry: bool, limit: in
             vanish(status.chat.id, [status.message_id], config.GROUP_REPLY_TTL * 3)
     except Exception as e:
         logger.exception("clean job failed")
-        await safe_edit(status, f"❌ Something went wrong: <code>{ui.e(str(e)[:200])}</code>", back)
+        await safe_edit(status, ui.error_text("other", str(e)), ui.error_kb(target) if private else back)
     finally:
         active_jobs.discard(target)
 
@@ -777,21 +778,48 @@ async def on_bot_membership(ev: types.ChatMemberUpdated):
         return
     owner = ev.from_user.id if ev.from_user and not ev.from_user.is_bot else 0
     await ensure_registered(chat, owner)
-    can_del = status == "administrator" and bool(getattr(ev.new_chat_member, "can_delete_messages", False))
+    can_del = _can_delete(ev.new_chat_member)
+    could_del = _can_delete(ev.old_chat_member)
+    was_in = ev.old_chat_member.status in ("administrator", "member", "creator")
+    ctype = "channel" if chat.type == ChatType.CHANNEL else "group"
+    warned_no_perm.discard(chat.id)
     if owner:
-        text = f"<b>✅ Added to {ui.e(chat.title)}</b>\n{ui.SEP}\nOpen your chat list to manage it."
-        if not can_del:
-            text += "\n\n⚠️ <b>Action needed:</b> make me an admin with the <i>Delete Messages</i> permission."
         try:
-            await bot.send_message(owner, text, reply_markup=ui.open_panel_kb(BOT_USERNAME, chat.id))
-        except Exception:
-            pass
+            if can_del and not could_del:
+                # zero setup: the "added" message itself becomes the progress bar and then the report
+                status_msg = await bot.send_message(owner, ui.added_text(chat.title))
+                if config.AUTO_CLEAN_ON_ADD:
+                    bg(_auto_clean(chat.id, status_msg, owner))
+                else:
+                    await safe_edit(status_msg, f"<b>✅ Added to {ui.e(chat.title)}</b>\n{ui.SEP}\n"
+                                                f"🛡 New duplicates are removed automatically.\n"
+                                                f"Open the panel to clean old posts.",
+                                    ui.open_panel_kb(BOT_USERNAME, chat.id))
+            elif not can_del and (not was_in or could_del):
+                await bot.send_message(owner, ui.need_permission_text(chat.title, ctype))
+        except Exception as e:
+            logger.info(f"could not message {owner}: {e}")
+    if was_in:
+        return  # only a permission change: no welcome message in the chat
     if chat.type in (ChatType.GROUP, ChatType.SUPERGROUP):
         try:
             r = await bot.send_message(chat.id, ui.group_help_text())
             vanish(chat.id, [r.message_id], max(config.GROUP_REPLY_TTL * 2, 0))
         except Exception:
             pass
+
+
+def _can_delete(member) -> bool:
+    if member is None:
+        return False
+    if member.status == "creator":
+        return True
+    return member.status == "administrator" and bool(getattr(member, "can_delete_messages", False))
+
+
+async def _auto_clean(chat_id: int, status_msg: types.Message, owner: int):
+    await asyncio.sleep(2)  # let Telegram finish applying the new admin rights
+    await run_clean_job(chat_id, status_msg, False, 0, owner, private=True)
 
 
 @dp.errors()

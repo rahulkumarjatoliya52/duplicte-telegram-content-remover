@@ -37,10 +37,10 @@ def home_text(name: str) -> str:
         f"channels and groups.\n\n"
         f"🏆 Same video in 360p, 480p, 720p and 1080p? I keep the <b>best quality</b> "
         f"and delete the rest.\n\n"
-        f"<b>Get started</b>\n"
-        f"1️⃣  Add me as admin with <i>Delete Messages</i>\n"
-        f"2️⃣  Open <b>My Chats</b> and pick a chat\n"
-        f"3️⃣  Run a <b>Dry Run</b>, then <b>Clean</b>\n\n"
+        f"<b>Just one step</b>\n"
+        f"👇 Tap <b>Add to Channel</b> or <b>Add to Group</b> and confirm.\n"
+        f"That's it: I clean the old posts automatically, send you the progress and the "
+        f"report here, and keep removing new duplicates 24/7.\n\n"
         f"🔒 <i>Your chats are private. Other users can never see or clean them.</i>"
     )
 
@@ -219,7 +219,7 @@ def report_text(res: Dict[str, Any], title: str, wiped: int = 0) -> str:
     factors = res.get("factor_counts", {})
     t_lines = "\n".join(f"  • {k.title()}: {v}" for k, v in types.items()) or "  • none"
     f_lines = "\n".join(f"  • {FACTOR_NAMES.get(k, k)}: {v}" for k, v in factors.items()) or "  • none"
-    head = "🧪 Dry run complete" if res["dry_run"] else ("⏹ Clean stopped" if res.get("cancelled") else "✅ Clean complete")
+    head = "🧪 Dry run complete" if res["dry_run"] else ("⏹ Clean stopped" if res.get("cancelled") else "🎉 All done!")
     key = "Would be deleted" if res["dry_run"] else "Deleted"
     count = res["duplicates_flagged"] if res["dry_run"] else res["duplicates_deleted"]
     text = (
@@ -240,6 +240,8 @@ def report_text(res: Dict[str, Any], title: str, wiped: int = 0) -> str:
     text += f"\n\n<i>Kept: {keep} · other-quality copies {'on' if res.get('similar', True) else 'off'}</i>"
     if not res["dry_run"]:
         text += f"\n\n💾 <i>Temporary data cleared ({wiped} records).</i>"
+        if not res.get("cancelled"):
+            text += "\n🛡 <b>Now watching new posts 24/7</b>: duplicates are removed automatically."
     return text
 
 
@@ -273,14 +275,63 @@ def group_stats_text(chat: Dict[str, Any], records: int) -> str:
 
 # ------------------------------------------------------------------ keyboards
 
+def add_channel_url(bot_username: str) -> str:
+    return f"https://t.me/{bot_username}?startchannel=true&admin=delete_messages+post_messages"
+
+
+def add_group_url(bot_username: str) -> str:
+    return f"https://t.me/{bot_username}?startgroup=true&admin=delete_messages"
+
+
 def home_kb(bot_username: str) -> Markup:
     return Markup(inline_keyboard=[
+        [Btn(text="➕ Add to Channel", url=add_channel_url(bot_username))],
+        [Btn(text="➕ Add to Group", url=add_group_url(bot_username))],
         [Btn(text="📂 My Chats", callback_data="nav:chats:0"), Btn(text="📊 Stats", callback_data="nav:stats")],
-        [Btn(text="📖 Help", callback_data="nav:help"), Btn(text="⌨️ Commands", callback_data="nav:cmds")],
-        [Btn(text="➕ Add to Channel",
-             url=f"https://t.me/{bot_username}?startchannel=true&admin=delete_messages+post_messages"),
-         Btn(text="➕ Add to Group", url=f"https://t.me/{bot_username}?startgroup=true&admin=delete_messages")],
-        [Btn(text="ℹ️ About", callback_data="nav:about")],
+        [Btn(text="📖 Help", callback_data="nav:help"), Btn(text="ℹ️ About", callback_data="nav:about")],
+    ])
+
+
+# ------------------------------------------------------------------ zero-setup flow
+
+def added_text(title: str) -> str:
+    return (
+        f"<b>✅ Added to {e(title)}</b>\n{SEP}\n"
+        f"🧹 Cleaning starts automatically in a moment.\n"
+        f"<i>I'll show the progress right here.</i>"
+    )
+
+
+def need_permission_text(title: str, ctype: str) -> str:
+    where = "channel" if ctype == "channel" else "group"
+    return (
+        f"<b>⚠️ Almost done: {e(title)}</b>\n{SEP}\n"
+        f"I'm in the {where}, but I can't delete messages yet.\n\n"
+        f"<b>Fix (10 seconds)</b>\n"
+        f"1️⃣ Open the {where} ➜ Administrators ➜ me\n"
+        f"2️⃣ Turn ON <b>Delete Messages</b>"
+        + (" and <b>Post Messages</b>" if ctype == "channel" else "") + " ➜ Save\n\n"
+        f"✨ I'll start cleaning <b>automatically</b> as soon as you save."
+    )
+
+
+def error_text(kind: str, detail: str = "", ctype: str = "") -> str:
+    if kind == "perm":
+        body = ("I can't delete messages here.\n\n<b>Fix:</b> make me an admin with the "
+                "<b>Delete Messages</b> permission, then tap <b>Try again</b>.")
+    elif kind == "access":
+        extra = " and <b>Post Messages</b>" if ctype == "channel" else ""
+        body = (f"I can't read this chat.\n\n<b>Fix:</b> make sure I'm still an admin with "
+                f"<b>Delete Messages</b>{extra}, then tap <b>Try again</b>.")
+    else:
+        body = f"Something went wrong:\n<code>{e(detail[:200])}</code>\n\nTap <b>Try again</b>. Nothing was lost."
+    return f"<b>❌ Couldn't clean</b>\n{SEP}\n{body}"
+
+
+def error_kb(chat_id: int) -> Markup:
+    return Markup(inline_keyboard=[
+        [Btn(text="🔄 Try again", callback_data=f"run:{chat_id}:0")],
+        [Btn(text="« Chat panel", callback_data=f"chat:{chat_id}")],
     ])
 
 

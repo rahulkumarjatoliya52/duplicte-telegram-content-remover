@@ -188,3 +188,70 @@ def test_live_variants_off(live):
     post(tg_video(10, 360))
     post(tg_video(11, 1080))
     assert deleted == []
+
+
+# ------------------------------------------------------------------ zero setup: add -> clean
+
+def member_update(old, new, can_delete=True, old_can_delete=False):
+    def member(status, can_del):
+        d = {"status": status, "user": {"id": 999, "is_bot": True, "first_name": "Bot"}}
+        if status == "administrator":
+            d.update({"can_be_edited": False, "is_anonymous": False, "can_manage_chat": True,
+                      "can_delete_messages": can_del, "can_manage_video_chats": False,
+                      "can_restrict_members": False, "can_promote_members": False, "can_change_info": False,
+                      "can_invite_users": False, "can_post_stories": False, "can_edit_stories": False,
+                      "can_delete_stories": False, "can_post_messages": True,
+                      "can_send_welcome_messages": False})
+        return d
+    return types.ChatMemberUpdated.model_validate({
+        "chat": CHAT, "date": datetime.datetime.now(),
+        "from": {"id": 42, "is_bot": False, "first_name": "Owner"},
+        "old_chat_member": member(old, old_can_delete), "new_chat_member": member(new, can_delete),
+    })
+
+
+@pytest.fixture
+def adding(monkeypatch):
+    sent, jobs = [], []
+
+    async def send_message(chat_id, text, reply_markup=None):
+        sent.append((chat_id, text))
+        return SimpleNamespace(chat=SimpleNamespace(id=chat_id), message_id=len(sent))
+
+    async def ensure_registered(*_a, **_k):
+        return None
+
+    async def fake_auto(chat_id, status_msg, owner):
+        jobs.append((chat_id, owner))
+
+    monkeypatch.setattr(botmod, "bot", SimpleNamespace(send_message=send_message))
+    monkeypatch.setattr(botmod, "ensure_registered", ensure_registered)
+    monkeypatch.setattr(botmod, "_auto_clean", fake_auto)
+
+    def fire(ev):
+        async def go():
+            await botmod.on_bot_membership(ev)
+            await asyncio.sleep(0)  # let the background job start
+        asyncio.run(go())
+    return fire, sent, jobs
+
+
+def test_added_as_admin_starts_cleaning(adding):
+    fire, sent, jobs = adding
+    fire(member_update("left", "administrator"))
+    assert jobs == [(CHAT["id"], 42)]
+    assert sent[0][0] == 42 and "Added to" in sent[0][1]
+
+
+def test_added_without_permission_asks_then_starts(adding):
+    fire, sent, jobs = adding
+    fire(member_update("left", "administrator", can_delete=False))
+    assert jobs == [] and "Delete Messages" in sent[-1][1]
+    fire(member_update("administrator", "administrator", can_delete=True))   # owner fixed it
+    assert jobs == [(CHAT["id"], 42)]
+
+
+def test_other_permission_change_does_not_restart(adding):
+    fire, sent, jobs = adding
+    fire(member_update("administrator", "administrator", can_delete=True, old_can_delete=True))
+    assert jobs == [] and sent == []
