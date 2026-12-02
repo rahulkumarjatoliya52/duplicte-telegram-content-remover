@@ -91,12 +91,12 @@ def test_history_oldest_policy(fake_pyro):
 CHAT = {"id": -1001, "type": "channel", "title": "Test channel"}
 
 
-def tg_video(mid, res, thumb=None, dur=240):
+def tg_video(mid, res, thumb=None, dur=240, uid=None):
     w, h = RES[res]
     thumb = thumb or f"th{res}"
     return types.Message.model_validate({
         "message_id": mid, "date": datetime.datetime.now(), "chat": CHAT,
-        "video": {"file_id": f"f{mid}", "file_unique_id": f"u{mid}", "width": w, "height": h,
+        "video": {"file_id": f"f{mid}", "file_unique_id": uid or f"u{mid}", "width": w, "height": h,
                   "duration": dur, "file_size": res * 1000 * dur + mid,
                   "thumbnail": {"file_id": thumb, "file_unique_id": thumb + "u", "width": 320, "height": 180}},
     })
@@ -248,3 +248,57 @@ def test_other_permission_change_does_not_restart(adding):
     fire, sent, jobs = adding
     fire(member_update("administrator", "administrator", can_delete=True, old_can_delete=True))
     assert jobs == [] and sent == []
+
+
+def test_history_returns_records_for_kept_files(fake_pyro):
+    chat, deleted, _ = fake_pyro
+    chat.update({2: pyro_video(2, 360), 3: pyro_video(3, 1080), 4: pyro_video(4, 720, thumb="other", dur=900)})
+    res = asyncio.run(hc.fast_clean_chat(None, -100, 4, 1))
+    recs = {r["m"]: r for r in res["records"]}
+    assert set(recs) == {3, 4}
+    assert set(dd.from_pyro(chat[2]).hashes) <= set(recs[3]["h"])
+    assert recs[4]["tf"] == "other" and "p" not in recs[4]
+    assert res["freed_bytes"] == chat[2].video.file_size
+
+
+def test_live_remembers_files_kept_by_history(live, monkeypatch):
+    post, posts, deleted = live
+    old = dd.from_aiogram(tg_video(5, 1080))
+    rec = {"c": CHAT["id"], "m": 5, "h": old.hashes, "t": datetime.datetime.utcnow(), **old.record_fields()}
+    rec.pop("p", None)
+    rec["tf"], rec["tu"] = "th1080", "th1080u"
+    asyncio.run(db.seed(CHAT["id"], [rec]))
+    posts.add(5)
+
+    async def picture_of(file_id, _uid):
+        return dd.picture_hash(THUMBS[file_id])
+    monkeypatch.setattr(botmod, "picture_of", picture_of)
+
+    post(tg_video(20, 480))
+    assert deleted == [20] and posts == {5}
+
+
+def test_live_edit_caption_keeps_post(live):
+    post, posts, deleted = live
+    post(tg_video(10, 720))
+    msg = tg_video(10, 720)
+    asyncio.run(botmod.process_media_message(msg, edited=True))
+    assert deleted == [] and posts == {10}
+
+
+def test_live_edit_to_duplicate_media_is_deleted(live):
+    post, posts, deleted = live
+    post(tg_video(10, 1080))
+    post(tg_video(11, 720, thumb="other", dur=999))
+    edited = tg_video(11, 480, uid="replaced")
+    asyncio.run(botmod.process_media_message(edited, edited=True))
+    assert deleted == [11]
+
+
+def test_space_freed_is_counted(live):
+    post, posts, deleted = live
+    asyncio.run(db.register_chat(CHAT["id"], "Test", "channel"))
+    post(tg_video(10, 1080))
+    post(tg_video(11, 360))
+    doc = asyncio.run(db.get_chat(CHAT["id"]))
+    assert doc["deleted"] == 1 and doc["freed"] == 360 * 1000 * 240 + 11

@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 from collections import OrderedDict
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from aiogram import Bot
@@ -105,6 +106,7 @@ async def _delete(bot: Bot, chat_id: int, ids: List[int]) -> int:
 
 
 async def picture_of(file_id: str, unique_id: str) -> Optional[int]:
+    await ensure_pyro_started()
     key = unique_id or file_id
     if key in _picture_cache:
         _picture_cache.move_to_end(key)
@@ -163,6 +165,7 @@ async def fast_clean_chat(
     scanned = 0
     items: List[dd.MediaInfo] = []
     deleted = 0
+    freed = 0
     started = time.time()
     current = min_id
     cancelled = False
@@ -214,11 +217,15 @@ async def fast_clean_chat(
 
         if decisions and not dry_run and not cancelled:
             ids = [d.delete.mid for d in decisions]
+            sizes = {d.delete.mid: d.delete.size for d in decisions}
             for i in range(0, len(ids), 100):
                 if stop.is_set():
                     cancelled = True
                     break
-                deleted += await _delete(bot, chat_id, ids[i:i + 100])
+                batch = ids[i:i + 100]
+                ok = await _delete(bot, chat_id, batch)
+                deleted += ok
+                freed += sum(sizes[m] for m in batch) * ok // len(batch)
                 await show(ui.progress_text("delete", min(i + 100, len(ids)), len(ids), len(items), deleted, False))
                 await asyncio.sleep(0.3)
     finally:
@@ -237,6 +244,23 @@ async def fast_clean_chat(
         preview.append(f"#{d.delete.mid} {d.delete.label} ➜ #{d.keep.mid} {d.keep.label}")
 
     flagged = len(decisions)
+    records: List[Dict[str, Any]] = []
+    if not dry_run and not cancelled:
+        gone = {d.delete.mid for d in decisions}
+        extra: Dict[int, List[int]] = {}
+        for d in decisions:
+            extra.setdefault(d.keep.mid, []).extend(d.delete.hashes)
+        now = datetime.utcnow()
+        for it in items:
+            if it.mid in gone:
+                continue
+            doc = {"c": chat_id, "m": it.mid, "h": list(dict.fromkeys(it.hashes + extra.get(it.mid, [])))[:24],
+                   "t": now}
+            if similar:
+                doc.update(it.record_fields())
+                if it.phash is None and it.thumb_id and it.vkind in ("v", "g"):
+                    doc["tf"], doc["tu"] = it.thumb_id, it.thumb_uid
+            records.append(doc)
     elapsed = round(time.time() - started, 1)
     logger.info(f"clean {'(dry) ' if dry_run else ''}chat={chat_id} scanned={scanned} media={len(items)} "
                 f"flagged={flagged} upgrades={upgrades} deleted={deleted} keep={keep} similar={similar} "
@@ -249,6 +273,8 @@ async def fast_clean_chat(
         "total_media": len(items),
         "duplicates_flagged": flagged,
         "duplicates_deleted": deleted,
+        "freed_bytes": freed if not dry_run else sum(d.delete.size for d in decisions),
+        "records": records,
         "quality_upgrades": upgrades,
         "originals_kept": len(items) - flagged,
         "elapsed_seconds": elapsed,

@@ -41,7 +41,7 @@ OWNER_IDS = _ids("OWNER_IDS", "AUTH_USERS")
 # Database
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
 DATABASE_NAME = os.getenv("DATABASE_NAME", "telegram_duplicate_remover")
-RECORD_TTL_DAYS = _int("RECORD_TTL_DAYS", 7)
+RECORD_TTL_DAYS = _int("RECORD_TTL_DAYS", 30)
 MAX_RECORDS_PER_CHAT = _int("MAX_RECORDS_PER_CHAT", 20000)
 DB_SOFT_LIMIT_MB = _int("DB_SOFT_LIMIT_MB", 380)
 AUTO_WIPE_AFTER_CLEAN = _bool("AUTO_WIPE_AFTER_CLEAN", "True")

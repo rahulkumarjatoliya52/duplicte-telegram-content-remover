@@ -88,9 +88,9 @@ class Database:
         await self.chats.delete_one({"chat_id": chat_id})
         await self.wipe_records(chat_id)
 
-    async def add_deleted(self, chat_id: int, n: int):
+    async def add_deleted(self, chat_id: int, n: int, freed: int = 0):
         if n > 0:
-            await self.chats.update_one({"chat_id": chat_id}, {"$inc": {"deleted": n}})
+            await self.chats.update_one({"chat_id": chat_id}, {"$inc": {"deleted": n, "freed": int(freed)}})
 
     async def settings(self, chat_id: int) -> Dict[str, Any]:
         doc = await self.chats.find_one({"chat_id": chat_id}, {"keep": 1, "similar": 1}) or {}
@@ -136,7 +136,8 @@ class Database:
 
     async def add_hashes(self, record_id, hashes: List[int]):
         if hashes:
-            await self.media.update_one({"_id": record_id}, {"$addToSet": {"h": {"$each": hashes}}})
+            await self.media.update_one({"_id": record_id}, {"$addToSet": {"h": {"$each": hashes}},
+                                                             "$set": {"t": datetime.utcnow()}})
             await self.media.update_one({"_id": record_id}, {"$push": {"h": {"$each": [], "$slice": -24}}})
 
     async def replace_record(self, record_id, message_id: int, hashes: List[int], extra: Dict[str, Any]):
@@ -152,6 +153,32 @@ class Database:
 
     async def delete_record(self, record_id):
         await self.media.delete_one({"_id": record_id})
+
+    async def touch(self, record_id):
+        await self.media.update_one({"_id": record_id}, {"$set": {"t": datetime.utcnow()}})
+
+    async def records_of(self, chat_id: int, message_id: int) -> List[Dict[str, Any]]:
+        return await self.media.find({"c": chat_id, "m": message_id}).to_list(10)
+
+    async def delete_records_of(self, chat_id: int, message_id: int):
+        await self.media.delete_many({"c": chat_id, "m": message_id})
+
+    async def set_picture(self, record_id, value: int, buckets: Optional[List[int]] = None):
+        fields: Dict[str, Any] = {"p": value}
+        if buckets:
+            fields["b"] = buckets
+        await self.media.update_one({"_id": record_id}, {"$set": fields, "$unset": {"tf": "", "tu": ""}})
+
+    async def seed(self, chat_id: int, docs: List[Dict[str, Any]]) -> int:
+        if not docs:
+            return 0
+        existing = set(await self.media.distinct("m", {"c": chat_id}))
+        docs = [d for d in docs if d["m"] not in existing]
+        docs.sort(key=lambda d: d["m"], reverse=True)
+        docs = docs[: max(0, config.MAX_RECORDS_PER_CHAT - len(existing))]
+        for i in range(0, len(docs), 1000):
+            await self.media.insert_many(docs[i:i + 1000], ordered=False)
+        return len(docs)
 
     async def wipe_records(self, chat_id: int) -> int:
         res = await self.media.delete_many({"c": chat_id})
@@ -170,10 +197,11 @@ class Database:
     async def owner_stats(self, owner_id: int) -> Dict[str, int]:
         cur = self.chats.aggregate([
             {"$match": {"owner_id": owner_id}},
-            {"$group": {"_id": None, "chats": {"$sum": 1}, "deleted": {"$sum": "$deleted"}}},
+            {"$group": {"_id": None, "chats": {"$sum": 1}, "deleted": {"$sum": "$deleted"},
+                        "freed": {"$sum": "$freed"}}},
         ])
         rows = await cur.to_list(1)
-        return rows[0] if rows else {"chats": 0, "deleted": 0}
+        return rows[0] if rows else {"chats": 0, "deleted": 0, "freed": 0}
 
     async def global_stats(self) -> Dict[str, Any]:
         cur = self.chats.aggregate([{"$group": {"_id": None, "chats": {"$sum": 1}, "deleted": {"$sum": "$deleted"},

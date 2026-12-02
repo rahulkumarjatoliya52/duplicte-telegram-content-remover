@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 from aiogram.types import InlineKeyboardButton as Btn, InlineKeyboardMarkup as Markup
 
 import config
-from duplicate_detector import FACTOR_NAMES
+from duplicate_detector import FACTOR_NAMES, human_size
 
 SEP = "━━━━━━━━━━━━━━━━━━━━"
 PER_PAGE = 6
@@ -70,7 +70,7 @@ def help_text() -> str:
         f"• Always run a <b>Dry Run</b> first to see exactly what would go\n\n"
         f"<b>Privacy &amp; storage</b>\n"
         f"• History scans run in memory and store nothing\n"
-        f"• Temporary live-detection data is wiped after every clean and expires automatically"
+        f"• Kept files are remembered so re-posts are caught; old data expires automatically"
     )
 
 
@@ -153,8 +153,9 @@ def panel_text(chat: Dict[str, Any], records: int) -> str:
         f"<b>{icon(chat.get('type'))} {e(chat.get('title'))}</b>\n{SEP}\n"
         f"🆔 <code>{chat['chat_id']}</code>\n"
         f"🗑 Duplicates removed: <b>{chat.get('deleted', 0)}</b>\n"
+        f"💾 Space freed: <b>{human_size(chat.get('freed', 0) or 0)}</b>\n"
         f"🕘 Last clean: {fmt_dt(chat.get('last_clean'))}\n"
-        f"💾 Temporary records: <b>{records}</b>\n\n"
+        f"🧠 Remembered files: <b>{records}</b>\n\n"
         f"{settings_lines(chat)}\n\n"
         f"<i>Tip: run a Dry Run first. Nothing is deleted until you confirm.</i>"
     )
@@ -177,7 +178,7 @@ def reset_text(chat: Dict[str, Any], records: int) -> str:
     return (
         f"<b>🗑 Reset stored data</b>\n{SEP}\n"
         f"Chat: <b>{e(chat.get('title'))}</b>\n"
-        f"This removes <b>{records}</b> temporary records. No messages are deleted.\n"
+        f"This forgets <b>{records}</b> remembered files. No messages are deleted.\n"
         f"Live detection will restart from new posts."
     )
 
@@ -211,7 +212,7 @@ def starting_text(dry: bool) -> str:
     return f"<b>{'🧪 Dry run' if dry else '🧹 Clean'} starting…</b>\n<i>Preparing scan</i>"
 
 
-def report_text(res: Dict[str, Any], title: str, wiped: int = 0) -> str:
+def report_text(res: Dict[str, Any], title: str, remembered: int = 0) -> str:
     types = res.get("type_counts", {})
     factors = res.get("factor_counts", {})
     t_lines = "\n".join(f"  • {k.title()}: {v}" for k, v in types.items()) or "  • none"
@@ -227,6 +228,7 @@ def report_text(res: Dict[str, Any], title: str, wiped: int = 0) -> str:
         f"🗑 {key}: <b>{count}</b>\n"
         f"🏆 Better copy kept instead: <b>{res.get('quality_upgrades', 0)}</b>\n"
         f"💎 Files kept: <b>{res['originals_kept']}</b>\n"
+        f"💾 {'Space to free' if res['dry_run'] else 'Space freed'}: <b>{human_size(res.get('freed_bytes', 0))}</b>\n"
         f"⏱ Time: <b>{res['elapsed_seconds']}s</b>\n\n"
         f"<b>Types</b>\n{t_lines}\n\n<b>Matched by</b>\n{f_lines}"
     )
@@ -236,9 +238,9 @@ def report_text(res: Dict[str, Any], title: str, wiped: int = 0) -> str:
     keep = "best quality" if res.get("keep", "best") == "best" else "oldest post"
     text += f"\n\n<i>Kept: {keep} · other-quality copies {'on' if res.get('similar', True) else 'off'}</i>"
     if not res["dry_run"]:
-        text += f"\n\n💾 <i>Temporary data cleared ({wiped} records).</i>"
         if not res.get("cancelled"):
-            text += "\n🛡 <b>Now watching new posts 24/7</b>: duplicates are removed automatically."
+            text += (f"\n\n🛡 <b>Now watching new posts 24/7.</b> "
+                     f"{remembered} kept files remembered, so re-posts are caught too.")
     return text
 
 
@@ -246,7 +248,8 @@ def stats_text(mine: Dict[str, Any], glob: Optional[Dict[str, Any]] = None) -> s
     text = (
         f"<b>📊 Your Statistics</b>\n{SEP}\n"
         f"📂 Chats: <b>{mine.get('chats', 0)}</b>\n"
-        f"🗑 Duplicates removed: <b>{mine.get('deleted', 0)}</b>"
+        f"🗑 Duplicates removed: <b>{mine.get('deleted', 0)}</b>\n"
+        f"💾 Space freed: <b>{human_size(mine.get('freed', 0) or 0)}</b>"
     )
     if glob:
         size = f"{glob['size_mb']} MB" if glob["size_mb"] >= 0 else "n/a"
@@ -265,7 +268,7 @@ def group_stats_text(chat: Dict[str, Any], records: int) -> str:
     return (
         f"<b>📊 Chat statistics</b>\n{SEP}\n"
         f"🗑 Duplicates removed: <b>{chat.get('deleted', 0)}</b>\n"
-        f"💾 Temporary records: <b>{records}</b>\n"
+        f"🧠 Remembered files: <b>{records}</b>\n"
         f"🕘 Last clean: {fmt_dt(chat.get('last_clean'))}"
     )
 

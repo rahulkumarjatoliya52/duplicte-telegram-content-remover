@@ -20,7 +20,7 @@ import ui
 from database import db
 import duplicate_detector as dd
 from duplicate_detector import FACTOR_NAMES
-from history_cleaner import fast_clean_chat, message_exists, request_stop, shutdown_pyro
+from history_cleaner import fast_clean_chat, message_exists, picture_of, request_stop, shutdown_pyro
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logging.getLogger("pyrogram").setLevel(logging.WARNING)
@@ -500,14 +500,16 @@ async def run_clean_job(target: int, status: types.Message, dry: bool, limit: in
             res = await fast_clean_chat(bot, target, latest, min_id, status, dry, ui.progress_kb(target),
                                         keep=st["keep"], similar=st["similar"])
 
-        wiped = 0
+        remembered = 0
         if not dry:
-            await db.add_deleted(target, res["duplicates_deleted"])
+            await db.add_deleted(target, res["duplicates_deleted"], res["freed_bytes"])
             await db.mark_clean(target, res["duplicates_deleted"])
-            if config.AUTO_WIPE_AFTER_CLEAN:
-                wiped = await db.wipe_records(target)
+            if not res["cancelled"]:
+                if config.AUTO_WIPE_AFTER_CLEAN:
+                    await db.wipe_records(target)
+                remembered = await db.seed(target, res["records"])
         doc = await db.get_chat(target) or {}
-        report = ui.report_text(res, doc.get("title") or str(target), wiped)
+        report = ui.report_text(res, doc.get("title") or str(target), remembered)
 
         if private:
             await safe_edit(status, report, ui.report_kb(target, dry, limit, res["duplicates_flagged"] > 0))
@@ -629,17 +631,24 @@ async def find_variant(cid: int, info: dd.MediaInfo, exclude: int = 0):
         other = dd.from_record(rec)
         if not other:
             continue
+        if other.phash is None and rec.get("tf") and info.phash is not None:
+            try:
+                other.phash = await picture_of(rec["tf"], rec.get("tu", ""))
+            except Exception:
+                other.phash = None
+            if other.phash is not None:
+                await db.set_picture(rec["_id"], dd.to_signed64(other.phash))
         m = dd.variant_match(info, other)
         if m and (best is None or (m[1] or 0) < best[3]):
             best = (rec, other, m[0], m[1] or 0)
     return best[:3] if best else None
 
 
-async def delete_one(cid: int, mid: int, chat_title: str) -> bool:
+async def delete_one(cid: int, mid: int, chat_title: str, size: int = 0) -> bool:
     for _ in range(2):
         try:
             await bot.delete_message(chat_id=cid, message_id=mid)
-            await db.add_deleted(cid, 1)
+            await db.add_deleted(cid, 1, size)
             return True
         except TelegramRetryAfter as e:
             await asyncio.sleep(e.retry_after)
@@ -656,7 +665,7 @@ async def delete_one(cid: int, mid: int, chat_title: str) -> bool:
     return False
 
 
-async def process_media_message(message: types.Message):
+async def process_media_message(message: types.Message, edited: bool = False):
     info = dd.from_aiogram(message)
     if not info:
         return
@@ -671,6 +680,12 @@ async def process_media_message(message: types.Message):
         await ensure_registered(chat)
         lock = chat_locks.setdefault(cid, asyncio.Lock())
         async with lock:
+            if edited:
+                own = await db.records_of(cid, message.message_id)
+                if any(set(r.get("h", [])) & set(hashes) for r in own):
+                    return
+                if own:
+                    await db.delete_records_of(cid, message.message_id)
             doc = await db.find_match(cid, hashes)
             if doc and doc["m"] == message.message_id:
                 return
@@ -684,6 +699,7 @@ async def process_media_message(message: types.Message):
             if doc:
                 factor = next((f for h, f in info.fingerprints() if h in doc.get("h", [])), "u2")
                 victim, kept = message.message_id, doc["m"]
+                await db.touch(doc["_id"])
             elif st["similar"] and info.vkind:
                 match = await find_variant(cid, info, exclude=message.message_id)
                 if match and config.VERIFY_ORIGINAL:
@@ -697,7 +713,7 @@ async def process_media_message(message: types.Message):
                     rec, other, factor = match
                     if st["keep"] == "best" and dd.better(info, other):
                         victim, kept = other.mid, message.message_id
-                        if await delete_one(cid, victim, chat.title):
+                        if await delete_one(cid, victim, chat.title, other.size):
                             logger.info(f"quality upgrade chat={cid} deleted={victim} ({other.label}) "
                                         f"kept={kept} ({info.label}) via={factor}")
                         else:
@@ -719,7 +735,7 @@ async def process_media_message(message: types.Message):
     logger.info(f"duplicate chat={cid} msg={victim} ({info.label}) of={kept} via={factor} type={info.kind}")
     if config.DELAY > 0:
         await asyncio.sleep(config.DELAY)
-    await delete_one(cid, victim, chat.title)
+    await delete_one(cid, victim, chat.title, info.size)
 
 
 @dp.channel_post(MEDIA)
@@ -730,6 +746,16 @@ async def on_channel_media(m: types.Message):
 @dp.message(GROUPS, MEDIA)
 async def on_group_media(m: types.Message):
     await process_media_message(m)
+
+
+@dp.edited_channel_post(MEDIA)
+async def on_channel_media_edit(m: types.Message):
+    await process_media_message(m, edited=True)
+
+
+@dp.edited_message(GROUPS, MEDIA)
+async def on_group_media_edit(m: types.Message):
+    await process_media_message(m, edited=True)
 
 
 @dp.my_chat_member()
