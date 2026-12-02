@@ -2,7 +2,7 @@ import duplicate_detector as dd
 from helpers import flat_bytes, frame, thumb_bytes
 
 RES = {360: (640, 360), 480: (854, 480), 720: (1280, 720), 1080: (1920, 1080)}
-BITRATE = {360: 60_000, 480: 110_000, 720: 250_000, 1080: 500_000}  # bytes per second
+BITRATE = {360: 60_000, 480: 110_000, 720: 250_000, 1080: 500_000}
 
 
 def video(mid, res, seed=1, dur=300, caption="", name="", uid=None, phash="auto"):
@@ -19,8 +19,6 @@ def video(mid, res, seed=1, dur=300, caption="", name="", uid=None, phash="auto"
 def run(items, keep="best", similar=True):
     return dd.plan(dd.exact_groups(items), keep=keep, similar=similar)
 
-
-# ------------------------------------------------------------------ pictures
 
 def test_same_frame_other_resolution_is_close():
     base = dd.picture_hash(thumb_bytes(frame(7), 1080))
@@ -46,11 +44,9 @@ def test_signed_roundtrip_and_buckets():
     v = (1 << 64) - 5
     assert dd.from_signed64(dd.to_signed64(v)) == v
     a = 0x0123456789ABCDEF
-    b = a ^ 0b111  # 3 bits differ, all in the lowest piece
+    b = a ^ 0b111
     assert set(dd.hash_buckets(a)) & set(dd.hash_buckets(b))
 
-
-# ------------------------------------------------------------------ titles
 
 def test_quality_words_are_removed():
     a = dd.text_key("Movie.Name.2023.720p.WEB-DL.x264.AAC.mkv")
@@ -70,8 +66,6 @@ def test_res_tag():
     assert dd.res_tag("film 4K HDR") == 2160
     assert dd.res_tag("episode 12") == 0
 
-
-# ------------------------------------------------------------------ the user's case
 
 def test_four_qualities_keep_1080p():
     items = [video(10, 360), video(11, 480), video(12, 720), video(13, 1080)]
@@ -96,7 +90,6 @@ def test_keep_oldest_policy():
 
 
 def test_exact_copies_plus_variants():
-    # two identical 360p uploads (same Telegram file) and one 1080p
     a = video(10, 360, uid="same")
     b = video(11, 360, uid="same")
     c = video(12, 1080)
@@ -122,8 +115,6 @@ def test_title_alone_matches_when_no_thumbnails():
     assert [(d.delete.mid, d.keep.mid) for d in decisions] == [(10, 11)]
 
 
-# ------------------------------------------------------------------ safety: must NOT match
-
 def test_different_videos_same_length_not_matched():
     items = [video(10 + i, 720, seed=100 + i) for i in range(6)]
     assert run(items) == []
@@ -148,23 +139,20 @@ def test_different_length_not_matched():
 def test_different_shape_not_matched():
     a = video(10, 720)
     b = video(11, 1080)
-    b.width, b.height = 1080, 1920  # portrait
+    b.width, b.height = 1080, 1920
     assert run([a, b]) == []
 
 
 def test_complete_linkage_no_chaining():
-    # A~B (close pictures) and B~C, but A and C are clearly different
     a = video(10, 720, phash=0x0F0F0F0F0F0F0F0F)
-    b = video(11, 720, phash=0x0F0F0F0F0F0F0F0F ^ 0x3F)            # 6 bits from A
-    c = video(12, 1080, phash=0x0F0F0F0F0F0F0F0F ^ 0x3F ^ 0x3F00)  # 6 bits from B, 12 from A
+    b = video(11, 720, phash=0x0F0F0F0F0F0F0F0F ^ 0x3F)
+    c = video(12, 1080, phash=0x0F0F0F0F0F0F0F0F ^ 0x3F ^ 0x3F00)
     decisions = run([a, b, c])
     groups = {}
     for d in decisions:
         groups.setdefault(d.keep.mid, set()).add(d.delete.mid)
     assert not any({10, 12} <= (s | {k}) for k, s in groups.items())
 
-
-# ------------------------------------------------------------------ other kinds
 
 def test_documents_by_name():
     a = dd.MediaInfo(mid=1, kind="document", uid="a", size=700_000_000, name="Interstellar.2014.720p.BluRay.mkv")

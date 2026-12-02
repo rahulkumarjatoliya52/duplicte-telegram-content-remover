@@ -47,8 +47,6 @@ _settings_cache: Dict[int, Tuple[float, dict]] = {}
 _picture_cache: "OrderedDict[str, Optional[int]]" = OrderedDict()
 
 
-# =============================================================== utilities
-
 def bg(coro) -> asyncio.Task:
     t = asyncio.create_task(coro)
     _tasks.add(t)
@@ -69,7 +67,7 @@ async def safe_delete(chat_id: int, ids: List[int]):
             except Exception:
                 pass
         except Exception:
-            for mid in chunk:  # some may be too old / already gone
+            for mid in chunk:
                 try:
                     await bot.delete_message(chat_id=chat_id, message_id=mid)
                 except Exception:
@@ -77,7 +75,6 @@ async def safe_delete(chat_id: int, ids: List[int]):
 
 
 def vanish(chat_id: int, ids: List[int], ttl: Optional[int] = None):
-    """Delete messages after `ttl` seconds (groups/channels stay tidy)."""
     ttl = config.GROUP_REPLY_TTL if ttl is None else ttl
     if ttl <= 0:
         return
@@ -105,8 +102,6 @@ async def safe_edit(msg: types.Message, text: str, kb=None):
 
 
 class Tidy:
-    """Private chats: after every Nth action, delete older messages above the newest bot message."""
-
     def __init__(self):
         self.ids: Dict[int, List[int]] = {}
         self.count: Dict[int, int] = {}
@@ -148,10 +143,7 @@ async def grp_reply(m: types.Message, text: str, kb=None, ttl: Optional[int] = N
     return r
 
 
-# =============================================================== auth & registration
-
 async def can_manage(chat_id: int, user_id: int) -> bool:
-    """Bot owners, or a real admin/creator of that chat. Nobody else."""
     if user_id in config.OWNER_IDS:
         return True
     key = (chat_id, user_id)
@@ -169,9 +161,9 @@ async def can_manage(chat_id: int, user_id: int) -> bool:
 
 async def msg_admin(m: types.Message) -> bool:
     if m.chat.type == ChatType.CHANNEL:
-        return True  # only admins can post in a channel
+        return True
     if m.sender_chat and m.sender_chat.id == m.chat.id:
-        return True  # anonymous admin
+        return True
     return bool(m.from_user) and await can_manage(m.chat.id, m.from_user.id)
 
 
@@ -225,7 +217,6 @@ async def chat_settings(chat_id: int) -> dict:
 
 
 async def fill_picture(info: dd.MediaInfo):
-    """Fingerprint the thumbnail of a new post."""
     if info.phash is not None or not info.thumb_id or info.vkind not in dd.NEEDS_PICTURE:
         return
     key = info.thumb_uid or info.thumb_id
@@ -263,8 +254,6 @@ async def chats_view(user_id: int, page: int):
     docs, total = await db.chats_of_owner(user_id, page * ui.PER_PAGE, ui.PER_PAGE)
     return ui.chats_text(total, page), ui.chats_kb(docs, page, total)
 
-
-# =============================================================== commands: general
 
 @dp.message(Command("start", "menu"), PRIVATE)
 async def cmd_start(m: types.Message, command: CommandObject):
@@ -341,8 +330,6 @@ async def cmd_stats_group(m: types.Message):
     await grp_reply(m, ui.group_stats_text(doc, await db.count_records(m.chat.id)))
 
 
-# =============================================================== commands: cleaning
-
 @dp.message(Command("clean"))
 async def cmd_clean(m: types.Message, command: CommandObject):
     dry, cid, limit = parse_args(command.args)
@@ -417,8 +404,6 @@ async def channel_reset(m: types.Message):
     vanish(m.chat.id, [r.message_id], max(config.GROUP_REPLY_TTL, 10))
 
 
-# =============================================================== commands: group moderation
-
 @dp.message(Command("del", "delete"), GROUPS)
 async def cmd_del(m: types.Message):
     if not await msg_admin(m):
@@ -473,8 +458,6 @@ async def cmd_check(m: types.Message):
             return
     await grp_reply(m, f"✅ <b>Original</b>, or not recorded yet.\nQuality: <b>{ui.e(info.label)}</b>")
 
-
-# =============================================================== clean job
 
 def launch_clean(target: int, status: types.Message, dry: bool, limit: int, requester: int, private: bool):
     bg(run_clean_job(target, status, dry, limit, requester, private))
@@ -550,8 +533,6 @@ async def run_clean_job(target: int, status: types.Message, dry: bool, limit: in
     finally:
         active_jobs.discard(target)
 
-
-# =============================================================== callbacks (private panel)
 
 async def show_panel(msg: types.Message, cid: int, uid: int):
     doc = await db.get_chat(cid) or await prepare_chat(cid, uid)
@@ -637,10 +618,7 @@ async def on_callback(q: types.CallbackQuery):
     await tidy.done(msg.chat.id, {msg.message_id})
 
 
-# =============================================================== live detection
-
 async def find_variant(cid: int, info: dd.MediaInfo, exclude: int = 0):
-    """Closest stored record of the same media in another quality."""
     fields = info.record_fields()
     if not fields:
         return None
@@ -679,8 +657,6 @@ async def delete_one(cid: int, mid: int, chat_title: str) -> bool:
 
 
 async def process_media_message(message: types.Message):
-    """Delete exact copies; for other-quality copies keep the better (or older) one.
-    When anything cannot be verified, nothing is deleted."""
     info = dd.from_aiogram(message)
     if not info:
         return
@@ -694,14 +670,14 @@ async def process_media_message(message: types.Message):
     try:
         await ensure_registered(chat)
         lock = chat_locks.setdefault(cid, asyncio.Lock())
-        async with lock:  # find+save must be atomic, or two simultaneous copies both look "original"
+        async with lock:
             doc = await db.find_match(cid, hashes)
             if doc and doc["m"] == message.message_id:
                 return
             if doc and config.VERIFY_ORIGINAL:
                 exists = await message_exists(cid, doc["m"])
                 if exists is None:
-                    return  # cannot verify -> keep
+                    return
                 if exists is False:
                     await db.delete_record(doc["_id"])
                     doc = None
@@ -756,8 +732,6 @@ async def on_group_media(m: types.Message):
     await process_media_message(m)
 
 
-# =============================================================== membership events
-
 @dp.my_chat_member()
 async def on_bot_membership(ev: types.ChatMemberUpdated):
     chat = ev.chat
@@ -765,7 +739,7 @@ async def on_bot_membership(ev: types.ChatMemberUpdated):
         return
     status = ev.new_chat_member.status
     if status in ("left", "kicked"):
-        await db.remove_chat(chat.id)  # frees every stored byte of that chat
+        await db.remove_chat(chat.id)
         known_chats.discard(chat.id)
         warned_no_perm.discard(chat.id)
         return
@@ -822,8 +796,6 @@ async def on_error(event: types.ErrorEvent):
     return True
 
 
-# =============================================================== startup / supervisor
-
 async def set_commands():
     private = [
         BotCommand(command="menu", description="Main menu"),
@@ -872,7 +844,7 @@ async def main():
         sys.exit(1)
 
     keepalive.set_db_check(lambda: db.ok)
-    runner = await keepalive.start_web_server()  # open the port first so the host marks us healthy
+    runner = await keepalive.start_web_server()
     bg(keepalive.self_ping_loop())
     bg(maintenance_loop())
 
@@ -888,7 +860,7 @@ async def main():
                 logger.info(f"🚀 Running as @{BOT_USERNAME}")
                 backoff = 2
                 await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
-                break  # normal shutdown (SIGTERM / Ctrl+C)
+                break
             except (KeyboardInterrupt, asyncio.CancelledError):
                 break
             except Exception as e:

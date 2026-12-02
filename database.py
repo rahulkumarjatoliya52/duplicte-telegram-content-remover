@@ -1,11 +1,3 @@
-"""
-MongoDB layer built for a 512 MB free cluster.
-
-* media  : tiny temporary records {c: chat, m: message id, h: [int hashes], t: time}
-           + {k: kind, d: seconds, wd/ht: size, s: bytes, p: picture hash, b: buckets, n/x: title}
-           -> TTL index, per-chat cap, global soft limit. History scans never use it.
-* chats  : one small doc per chat, scoped by owner_id so users only ever see their own chats.
-"""
 import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -29,7 +21,6 @@ class Database:
         self.chats = None
         self.ok = False
 
-    # ------------------------------ setup ------------------------------ #
     async def connect(self):
         self.ok = False
         if self.client:
@@ -72,7 +63,6 @@ class Database:
                 await self.db.drop_collection(n)
                 logger.info(f"🧹 Dropped legacy collection: {n}")
 
-    # ------------------------------ chats ------------------------------ #
     async def register_chat(self, chat_id: int, title: str, ctype: str, owner_id: int = 0):
         sets: Dict[str, Any] = {"title": title, "type": ctype}
         on_insert: Dict[str, Any] = {"deleted": 0, "added": datetime.utcnow()}
@@ -83,7 +73,6 @@ class Database:
         await self.chats.update_one({"chat_id": chat_id}, {"$set": sets, "$setOnInsert": on_insert}, upsert=True)
 
     async def claim_chat(self, chat_id: int, user_id: int):
-        """First verified admin to use an orphan chat becomes its owner."""
         await self.chats.update_one({"chat_id": chat_id, "owner_id": 0}, {"$set": {"owner_id": user_id}})
 
     async def get_chat(self, chat_id: int) -> Optional[Dict[str, Any]]:
@@ -119,14 +108,12 @@ class Database:
             {"chat_id": chat_id}, {"$set": {"last_clean": datetime.utcnow(), "last_clean_deleted": deleted}}
         )
 
-    # ------------------------------ media records ------------------------------ #
     async def find_match(self, chat_id: int, hashes: List[int]) -> Optional[Dict[str, Any]]:
         if not hashes:
             return None
         return await self.media.find_one({"c": chat_id, "h": {"$in": hashes}})
 
     async def find_variants(self, chat_id: int, fields: Dict[str, Any], limit: int = 40) -> List[Dict[str, Any]]:
-        """Candidate records for other-quality matching."""
         k = fields.get("k")
         ors: List[Dict[str, Any]] = []
         if k in ("v", "g") and fields.get("d"):
@@ -180,7 +167,6 @@ class Database:
         docs = await self.media.find({"c": chat_id}, {"_id": 1}).sort("t", 1).limit(total - keep).to_list(total - keep)
         await self.media.delete_many({"_id": {"$in": [d["_id"] for d in docs]}})
 
-    # ------------------------------ stats / space ------------------------------ #
     async def owner_stats(self, owner_id: int) -> Dict[str, int]:
         cur = self.chats.aggregate([
             {"$match": {"owner_id": owner_id}},
@@ -210,7 +196,6 @@ class Database:
             return -1.0
 
     async def enforce_limit(self):
-        """Keep the database under DB_SOFT_LIMIT_MB by dropping the oldest temporary records."""
         for _ in range(6):
             size = await self.size_mb()
             if size < 0 or size <= config.DB_SOFT_LIMIT_MB:

@@ -1,5 +1,3 @@
-"""Synthetic pictures: the same 'frame' rendered at different resolutions behaves like the
-thumbnails Telegram makes for 360p / 480p / 720p / 1080p uploads of one video."""
 import io
 import random
 
@@ -19,7 +17,6 @@ def frame(seed: int, w: int = 1920, h: int = 1080) -> Image.Image:
 
 
 def thumb_bytes(im: Image.Image, src_res: int, box: int = 320, quality: int = 80) -> bytes:
-    """Downscale to the 'video resolution', then make a Telegram-like thumbnail of it."""
     w, h = im.size
     scale = src_res / min(w, h)
     video = im.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.BILINEAR)

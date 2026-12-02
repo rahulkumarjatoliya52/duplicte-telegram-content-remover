@@ -1,10 +1,3 @@
-"""
-Duplicate detection.
-
-Exact copies: u2 (Telegram file id), f2 (size + resolution/duration), o2 (same forwarded post).
-Other-quality copies: v3 video, g3 GIF, p3 photo, a3 audio, d3 file.
-Different episode numbers, languages or pictures are never matched.
-"""
 import hashlib
 import io
 import re
@@ -26,7 +19,7 @@ FACTOR_NAMES = {
 }
 EXACT_FACTORS = ("u2", "f2", "o2")
 
-Fingerprint = Tuple[int, str]  # (hash, factor)
+Fingerprint = Tuple[int, str]
 
 KINDS = ("video", "photo", "audio", "document", "animation", "voice", "video_note")
 VARIANT_KIND = {"video": "v", "animation": "g", "photo": "p", "audio": "a", "document": "d"}
@@ -34,7 +27,6 @@ KIND_OF_CODE = {v: k for k, v in VARIANT_KIND.items()}
 VARIANT_FACTOR = {"v": "v3", "g": "g3", "p": "p3", "a": "a3", "d": "d3"}
 NEEDS_PICTURE = ("v", "g", "p")
 
-# ------------------------------------------------------------------ text normalisation
 
 _EXT_RE = re.compile(r"\.([a-z0-9]{2,5})$", re.I)
 _URL_RE = re.compile(r"(https?://\S+|www\.\S+|t\.me/\S+|telegram\.me/\S+)", re.I)
@@ -119,7 +111,6 @@ def text_key(text: str) -> TextKey:
 
 
 def res_tag(text: str) -> int:
-    """Resolution written in a title, e.g. 1080p -> 1080."""
     best = 0
     for m in _RES_TAG_RE.finditer(text or ""):
         if m.group(1):
@@ -131,14 +122,11 @@ def res_tag(text: str) -> int:
     return best
 
 
-# ------------------------------------------------------------------ picture fingerprint
-
 def _h(sig: str) -> int:
     return int.from_bytes(hashlib.blake2b(sig.encode(), digest_size=8).digest(), "big") >> 1
 
 
 def picture_hash(data: bytes) -> Optional[int]:
-    """64-bit difference hash; None for blank images."""
     try:
         from PIL import Image, ImageOps
         with Image.open(io.BytesIO(data)) as im:
@@ -167,7 +155,6 @@ def hamming(a: int, b: int) -> int:
 
 
 def hash_buckets(p: int) -> List[int]:
-    """Four 16-bit pieces used for indexed lookups."""
     return [(i << 16) | ((p >> (16 * i)) & 0xFFFF) for i in range(4)]
 
 
@@ -187,8 +174,6 @@ def human_size(n: int) -> str:
         n /= 1024
     return f"{n:.2f} GB"
 
-
-# ------------------------------------------------------------------ media description
 
 @dataclass(eq=False)
 class MediaInfo:
@@ -218,7 +203,6 @@ class MediaInfo:
 
     @property
     def text_source(self) -> str:
-        """Title used for matching: title, file name, then caption."""
         stem = split_ext(self.name)[0]
         for cand in (self.title, stem):
             if cand and text_key(cand).meaningful:
@@ -343,8 +327,6 @@ def from_record(rec: Dict) -> Optional[MediaInfo]:
     return info
 
 
-# ------------------------------------------------------------------ building MediaInfo from messages
-
 def _pick(msg):
     for t in KINDS:
         obj = getattr(msg, t, None)
@@ -418,8 +400,6 @@ def from_pyro(msg) -> Optional[MediaInfo]:
     return info if info.signatures() else None
 
 
-# ------------------------------------------------------------------ variant matching
-
 def duration_close(a: int, b: int) -> bool:
     tol = max(1, min(5, int(max(a, b) * 0.002)))
     return abs(a - b) <= tol
@@ -451,7 +431,6 @@ def text_equal(a: MediaInfo, b: MediaInfo, fuzzy: bool = True) -> bool:
 
 
 def variant_match(a: MediaInfo, b: MediaInfo) -> Optional[Tuple[str, int]]:
-    """(factor, distance) if both are the same media in another quality."""
     ka = a.vkind
     if not ka or ka != b.vkind or a.mid == b.mid:
         return None
@@ -508,7 +487,6 @@ def variant_match(a: MediaInfo, b: MediaInfo) -> Optional[Tuple[str, int]]:
 
 
 def better(a: MediaInfo, b: MediaInfo) -> bool:
-    """True if `a` should be kept instead of `b`."""
     qa, qb = a.quality, b.quality
     if qa != qb:
         return qa > qb
@@ -522,8 +500,6 @@ def exact_factor(a: MediaInfo, b: MediaInfo) -> Optional[str]:
             return f
     return None
 
-
-# ------------------------------------------------------------------ planning a clean (history)
 
 @dataclass
 class Decision:
@@ -557,7 +533,6 @@ class _DSU:
 
 
 def exact_groups(items: Iterable[MediaInfo]) -> List[List[MediaInfo]]:
-    """Groups of identical files, oldest first."""
     dsu = _DSU()
     owner: Dict[int, int] = {}
     by_id: Dict[int, MediaInfo] = {}
@@ -578,7 +553,6 @@ def exact_groups(items: Iterable[MediaInfo]) -> List[List[MediaInfo]]:
 
 
 def pictures_needed(reps: List[MediaInfo]) -> List[MediaInfo]:
-    """Items that have a possible partner and need a thumbnail fingerprint."""
     need: Dict[int, MediaInfo] = {}
     vids: Dict[str, List[MediaInfo]] = {}
     photos: Dict[int, List[MediaInfo]] = {}
@@ -607,7 +581,6 @@ def pictures_needed(reps: List[MediaInfo]) -> List[MediaInfo]:
 
 
 def variant_clusters(reps: List[MediaInfo]) -> List[Tuple[List[MediaInfo], Dict[int, str]]]:
-    """Complete-linkage clustering of other-quality copies."""
     clusters: List[List[MediaInfo]] = []
     factors: List[Dict[int, str]] = []
     idx_dur: Dict[Tuple[str, int], Set[int]] = {}
@@ -666,7 +639,6 @@ def variant_clusters(reps: List[MediaInfo]) -> List[Tuple[List[MediaInfo], Dict[
 
 
 def plan(groups: List[List[MediaInfo]], keep: str = "best", similar: bool = True) -> List[Decision]:
-    """Messages to delete. keep='best' keeps the highest quality, keep='oldest' the first post."""
     rep_of: Dict[int, List[MediaInfo]] = {g[0].mid: g for g in groups}
     reps = [g[0] for g in groups]
     clusters = variant_clusters(reps) if similar else [([r], {}) for r in reps]

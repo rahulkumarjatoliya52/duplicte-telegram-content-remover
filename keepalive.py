@@ -1,10 +1,3 @@
-"""
-Keeps the bot awake 24/7 on hosts that sleep idle services (Render, Koyeb, Railway, Fly, Heroku...).
-
-1. A tiny web server answers / and /health  (the platform needs an open port).
-2. A self-ping task requests our own public URL every PING_INTERVAL seconds, so the platform
-   always sees inbound traffic. Add an external monitor (UptimeRobot / cron-job.org) as a backup.
-"""
 import asyncio
 import logging
 import os

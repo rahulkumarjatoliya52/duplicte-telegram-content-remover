@@ -1,4 +1,3 @@
-"""End-to-end flows with a fake Telegram and an in-memory MongoDB."""
 import asyncio
 import datetime
 import io
@@ -18,8 +17,6 @@ RES = {360: (640, 360), 480: (854, 480), 720: (1280, 720), 1080: (1920, 1080)}
 THUMBS = {f"th{r}": thumb_bytes(frame(9), r) for r in RES}
 THUMBS["other"] = thumb_bytes(frame(55), 720)
 
-
-# ------------------------------------------------------------------ history scan
 
 def pyro_video(mid, res, thumb=None, dur=240, uid=None):
     w, h = RES[res]
@@ -67,13 +64,13 @@ def test_history_keeps_1080p(fake_pyro):
         1: text_msg(1),
         2: pyro_video(2, 360), 3: pyro_video(3, 480), 4: text_msg(4),
         5: pyro_video(5, 720), 6: pyro_video(6, 1080),
-        7: pyro_video(7, 720, thumb="other", dur=500),        # unrelated video: no partner, no download
-        8: pyro_video(8, 360, uid="u2"),                     # exact copy of #2
+        7: pyro_video(7, 720, thumb="other", dur=500),
+        8: pyro_video(8, 360, uid="u2"),
     })
     res = asyncio.run(hc.fast_clean_chat(None, -100, 8, 1, keep="best", similar=True))
     assert sorted(deleted) == [2, 3, 5, 8]
     assert res["duplicates_deleted"] == 4 and res["quality_upgrades"] == 4
-    assert "other" not in downloads          # thumbnails only fetched when a partner exists
+    assert "other" not in downloads
     assert res["preview"][0].endswith("#6 1080p")
 
 
@@ -90,8 +87,6 @@ def test_history_oldest_policy(fake_pyro):
     asyncio.run(hc.fast_clean_chat(None, -100, 3, 1, keep="oldest"))
     assert deleted == [3]
 
-
-# ------------------------------------------------------------------ live detection
 
 CHAT = {"id": -1001, "type": "channel", "title": "Test channel"}
 
@@ -159,9 +154,9 @@ def test_live_lower_quality_after_better_is_deleted(live):
 def test_live_better_quality_replaces_older(live):
     post, posts, deleted = live
     post(tg_video(10, 360))
-    post(tg_video(11, 720))     # better: #10 goes
-    post(tg_video(12, 480))     # worse than kept 720p: #12 goes
-    post(tg_video(13, 1080))    # better: #11 goes
+    post(tg_video(11, 720))
+    post(tg_video(12, 480))
+    post(tg_video(13, 1080))
     assert deleted == [10, 12, 11] and posts == {13}
 
 
@@ -189,8 +184,6 @@ def test_live_variants_off(live):
     post(tg_video(11, 1080))
     assert deleted == []
 
-
-# ------------------------------------------------------------------ zero setup: add -> clean
 
 def member_update(old, new, can_delete=True, old_can_delete=False):
     def member(status, can_del):
@@ -231,7 +224,7 @@ def adding(monkeypatch):
     def fire(ev):
         async def go():
             await botmod.on_bot_membership(ev)
-            await asyncio.sleep(0)  # let the background job start
+            await asyncio.sleep(0)
         asyncio.run(go())
     return fire, sent, jobs
 
@@ -247,7 +240,7 @@ def test_added_without_permission_asks_then_starts(adding):
     fire, sent, jobs = adding
     fire(member_update("left", "administrator", can_delete=False))
     assert jobs == [] and "Delete Messages" in sent[-1][1]
-    fire(member_update("administrator", "administrator", can_delete=True))   # owner fixed it
+    fire(member_update("administrator", "administrator", can_delete=True))
     assert jobs == [(CHAT["id"], 42)]
 
 

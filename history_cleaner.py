@@ -1,7 +1,3 @@
-"""
-History cleaner: scan, analyse, clean. Runs in memory; nothing is deleted until the
-whole chat has been analysed.
-"""
 import asyncio
 import logging
 import time
@@ -19,7 +15,6 @@ import duplicate_detector as dd
 
 logger = logging.getLogger("DuplicateBot.HistoryCleaner")
 
-# in_memory=True: no session file, works on hosts with ephemeral disks
 pyro_client = Client(
     "duplicate_bot_reader",
     api_id=config.API_ID,
@@ -63,7 +58,6 @@ def request_stop(chat_id: int) -> bool:
 
 
 async def message_exists(chat_id: int, message_id: int) -> Optional[bool]:
-    """True = exists with media, False = gone, None = could not verify (caller must NOT delete)."""
     try:
         await ensure_pyro_started()
         try:
@@ -186,7 +180,6 @@ async def fast_clean_chat(
 
     decisions: List[dd.Decision] = []
     try:
-        # scan
         while current <= max_id:
             if stop.is_set():
                 cancelled = True
@@ -205,7 +198,6 @@ async def fast_clean_chat(
             current = end + 1
             await asyncio.sleep(0.7)
 
-        # analyse
         if not cancelled:
             groups = dd.exact_groups(items)
             if similar:
@@ -220,7 +212,6 @@ async def fast_clean_chat(
             if not cancelled:
                 decisions = dd.plan(groups, keep=keep, similar=similar)
 
-        # clean
         if decisions and not dry_run and not cancelled:
             ids = [d.delete.mid for d in decisions]
             for i in range(0, len(ids), 100):

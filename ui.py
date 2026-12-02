@@ -1,4 +1,3 @@
-"""All user-facing text and keyboards (English, HTML parse mode)."""
 import html
 from typing import Any, Dict, List, Optional
 
@@ -27,8 +26,6 @@ def short(text: str, n: int = 26) -> str:
     text = text or "Untitled"
     return text if len(text) <= n else text[: n - 1] + "…"
 
-
-# ------------------------------------------------------------------ texts
 
 def home_text(name: str) -> str:
     return (
@@ -273,8 +270,6 @@ def group_stats_text(chat: Dict[str, Any], records: int) -> str:
     )
 
 
-# ------------------------------------------------------------------ keyboards
-
 def add_channel_url(bot_username: str) -> str:
     return f"https://t.me/{bot_username}?startchannel=true&admin=delete_messages+post_messages"
 
@@ -291,8 +286,6 @@ def home_kb(bot_username: str) -> Markup:
         [Btn(text="📖 Help", callback_data="nav:help"), Btn(text="ℹ️ About", callback_data="nav:about")],
     ])
 
-
-# ------------------------------------------------------------------ onboarding
 
 def added_text(title: str) -> str:
     return (
