@@ -53,6 +53,30 @@ MIN_FILE_SIZE = _int("MIN_FILE_SIZE", 20480)
 VERIFY_ORIGINAL = _bool("VERIFY_ORIGINAL", "True")
 DELAY = float(os.getenv("DELAY", 0))
 
+
+def _float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, default))
+    except ValueError:
+        return default
+
+
+# ---------------- Quality variants (same media, other resolution / bitrate) ---------------- #
+# Defaults for new chats (each chat can change them in its panel).
+# KEEP_POLICY: "best" = keep the highest quality copy, "oldest" = keep the first post.
+KEEP_POLICY = "oldest" if os.getenv("KEEP_POLICY", "best").strip().lower() == "oldest" else "best"
+# Also treat 360p / 480p / 720p / 1080p copies of the same media as duplicates.
+MATCH_QUALITY_VARIANTS = _bool("MATCH_QUALITY_VARIANTS", "True")
+# Picture fingerprint distances (0-64 bits, lower = stricter).
+VIDEO_PICTURE_DISTANCE = _int("VIDEO_PICTURE_DISTANCE", 8)    # video thumbnails (also needs same length + shape)
+PHOTO_PICTURE_DISTANCE = _int("PHOTO_PICTURE_DISTANCE", 3)    # photos (stricter: no length to confirm)
+PICTURE_VETO_DISTANCE = _int("PICTURE_VETO_DISTANCE", 20)     # clearly different pictures: never a match
+MIN_PICTURE_CONTRAST = _float("MIN_PICTURE_CONTRAST", 6.0)    # flat/black thumbnails are ignored
+ASPECT_TOLERANCE = _float("ASPECT_TOLERANCE", 0.03)           # 3 % difference in width/height ratio
+MIN_VARIANT_SECONDS = _int("MIN_VARIANT_SECONDS", 3)          # very short clips: exact copies only
+# History scans download small thumbnails (a few KB) only for media that have a possible partner.
+THUMB_WORKERS = _int("THUMB_WORKERS", 4)
+
 # ---------------- Chat tidiness ---------------- #
 # In private chat: after every Nth action, older bot/user messages are deleted.
 TIDY_EVERY_N_ACTIONS = _int("TIDY_EVERY_N_ACTIONS", 3)

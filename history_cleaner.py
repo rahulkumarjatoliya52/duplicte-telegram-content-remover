@@ -1,10 +1,18 @@
 """
 History cleaner. Runs entirely in memory: nothing is written to the database while scanning.
-The OLDEST copy of every file is the original and is never deleted.
+
+Three phases:
+  1. scan     - read every message, describe its media (no downloads)
+  2. analyse  - group identical files; fetch small thumbnails ONLY for media that have a possible
+                other-quality partner, and fingerprint them
+  3. clean    - in every group keep ONE copy (highest quality, or the oldest - per chat setting)
+                and delete the rest. Nothing is deleted until the whole chat has been analysed,
+                so the 1080p copy wins even when it was posted after the 360p one.
 """
 import asyncio
 import logging
 import time
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional
 
 from aiogram import Bot
@@ -14,7 +22,7 @@ from pyrogram.errors import FloodWait
 
 import config
 import ui
-from duplicate_detector import extract_pyro_signatures
+import duplicate_detector as dd
 
 logger = logging.getLogger("DuplicateBot.HistoryCleaner")
 
@@ -31,6 +39,7 @@ pyro_client = Client(
 _started = False
 _start_lock = asyncio.Lock()
 _stop_flags: Dict[int, asyncio.Event] = {}
+_picture_cache: "OrderedDict[str, Optional[int]]" = OrderedDict()   # thumbnail uid -> fingerprint
 
 
 async def ensure_pyro_started():
@@ -108,6 +117,49 @@ async def _delete(bot: Bot, chat_id: int, ids: List[int]) -> int:
     return 0
 
 
+async def picture_of(file_id: str, unique_id: str) -> Optional[int]:
+    """Fingerprint of a small thumbnail (a few KB). Cached by its unique id."""
+    key = unique_id or file_id
+    if key in _picture_cache:
+        _picture_cache.move_to_end(key)
+        return _picture_cache[key]
+    value = None
+    for _ in range(3):
+        try:
+            data = await pyro_client.download_media(file_id, in_memory=True)
+            raw = data.getvalue() if hasattr(data, "getvalue") else (data if isinstance(data, bytes) else None)
+            value = dd.picture_hash(raw) if raw else None
+            break
+        except FloodWait as e:
+            await asyncio.sleep(e.value + 1)
+        except Exception as e:
+            logger.debug(f"thumbnail download failed: {e}")
+            break
+    _picture_cache[key] = value
+    while len(_picture_cache) > 50000:
+        _picture_cache.popitem(last=False)
+    return value
+
+
+async def _fill_pictures(items: List[dd.MediaInfo], stop: asyncio.Event, on_progress) -> int:
+    sem = asyncio.Semaphore(max(1, config.THUMB_WORKERS))
+    done = 0
+
+    async def one(it: dd.MediaInfo):
+        nonlocal done
+        if stop.is_set():
+            return
+        async with sem:
+            if stop.is_set():
+                return
+            it.phash = await picture_of(it.thumb_id, it.thumb_uid)
+            done += 1
+            await on_progress(done)
+
+    await asyncio.gather(*(one(it) for it in items))
+    return done
+
+
 async def fast_clean_chat(
     bot: Bot,
     chat_id: int,
@@ -116,21 +168,33 @@ async def fast_clean_chat(
     status_msg=None,
     dry_run: bool = False,
     progress_markup=None,
+    keep: str = "best",
+    similar: bool = True,
 ) -> Dict[str, Any]:
     await ensure_pyro_started()
     stop = _stop_flags[chat_id] = asyncio.Event()
 
-    scanned = media = deleted = flagged = 0
-    seen: Dict[int, int] = {}           # fingerprint hash -> original message id
-    type_counts: Dict[str, int] = {}
-    factor_counts: Dict[str, int] = {}
-    preview: List[str] = []
-    last_ui = time.time()
+    scanned = 0
+    items: List[dd.MediaInfo] = []
+    deleted = 0
     started = time.time()
     current = min_id
     cancelled = False
+    total = max_id - min_id + 1
+    ui_state = {"last": 0.0}
 
+    async def show(text: str, force: bool = False):
+        if not status_msg or (not force and time.time() - ui_state["last"] < 3.0):
+            return
+        try:
+            await status_msg.edit_text(text, reply_markup=progress_markup)
+            ui_state["last"] = time.time()
+        except Exception:
+            pass
+
+    decisions: List[dd.Decision] = []
     try:
+        # ---------------- 1. scan ----------------
         while current <= max_id:
             if stop.is_set():
                 cancelled = True
@@ -138,67 +202,77 @@ async def fast_clean_chat(
             end = min(current + 99, max_id)
             msgs = await _fetch(chat_id, list(range(current, end + 1)))
             if msgs is None:
-                current = end + 1   # fetch failed -> skip batch, delete nothing
+                current = end + 1   # fetch failed -> those messages are simply not considered
                 continue
-
-            dups = []
-            for msg in msgs:
+            for msg in (msgs if isinstance(msgs, list) else [msgs]):
                 scanned += 1
-                if not msg or getattr(msg, "empty", False) or not msg.media:
-                    continue
-                fps, mtype, _size = extract_pyro_signatures(msg)
-                if not fps:
-                    continue
-                media += 1
-                hit = next(((h, f) for h, f in fps if h in seen), None)
-                if hit:
-                    dups.append({"id": msg.id, "orig": seen[hit[0]], "factor": hit[1], "type": mtype})
-                else:
-                    for h, _f in fps:
-                        seen[h] = msg.id
-
-            flagged += len(dups)
-            for d in dups:
-                type_counts[d["type"]] = type_counts.get(d["type"], 0) + 1
-                factor_counts[d["factor"]] = factor_counts.get(d["factor"], 0) + 1
-                if len(preview) < 10:
-                    preview.append(f"{d['id']} -> {d['orig']}")
-
-            if dups and not dry_run:
-                ids = [d["id"] for d in dups]
-                for i in range(0, len(ids), 100):
-                    deleted += await _delete(bot, chat_id, ids[i:i + 100])
-
-            if status_msg and time.time() - last_ui > 3.0:
-                try:
-                    await status_msg.edit_text(
-                        ui.progress_text(end - min_id + 1, max_id - min_id + 1, media,
-                                         flagged if dry_run else deleted, dry_run),
-                        reply_markup=progress_markup,
-                    )
-                    last_ui = time.time()
-                except Exception:
-                    pass
-
+                info = dd.from_pyro(msg)
+                if info:
+                    items.append(info)
+            await show(ui.progress_text("scan", end - min_id + 1, total, len(items), 0, dry_run))
             current = end + 1
             await asyncio.sleep(0.7)
+
+        # ---------------- 2. analyse ----------------
+        if not cancelled:
+            groups = dd.exact_groups(items)
+            if similar:
+                need = dd.pictures_needed([g[0] for g in groups])
+                if need:
+                    async def prog(n: int):
+                        await show(ui.progress_text("pictures", n, len(need), len(items), 0, dry_run))
+                    await show(ui.progress_text("pictures", 0, len(need), len(items), 0, dry_run), force=True)
+                    await _fill_pictures(need, stop, prog)
+                    if stop.is_set():
+                        cancelled = True
+            if not cancelled:
+                decisions = dd.plan(groups, keep=keep, similar=similar)
+
+        # ---------------- 3. clean ----------------
+        if decisions and not dry_run and not cancelled:
+            ids = [d.delete.mid for d in decisions]
+            for i in range(0, len(ids), 100):
+                if stop.is_set():
+                    cancelled = True
+                    break
+                deleted += await _delete(bot, chat_id, ids[i:i + 100])
+                await show(ui.progress_text("delete", min(i + 100, len(ids)), len(ids), len(items), deleted, False))
+                await asyncio.sleep(0.3)
     finally:
         _stop_flags.pop(chat_id, None)
 
+    type_counts: Dict[str, int] = {}
+    factor_counts: Dict[str, int] = {}
+    preview: List[str] = []
+    upgrades = 0
+    for d in decisions:
+        type_counts[d.delete.kind] = type_counts.get(d.delete.kind, 0) + 1
+        factor_counts[d.factor] = factor_counts.get(d.factor, 0) + 1
+        if d.upgrade:
+            upgrades += 1
+    # show quality upgrades first in the sample, they are the interesting ones
+    for d in sorted(decisions, key=lambda x: (not x.upgrade, x.delete.mid))[:10]:
+        preview.append(f"#{d.delete.mid} {d.delete.label} ➜ #{d.keep.mid} {d.keep.label}")
+
+    flagged = len(decisions)
     elapsed = round(time.time() - started, 1)
-    logger.info(f"clean {'(dry) ' if dry_run else ''}chat={chat_id} scanned={scanned} "
-                f"flagged={flagged} deleted={deleted} {elapsed}s cancelled={cancelled}")
+    logger.info(f"clean {'(dry) ' if dry_run else ''}chat={chat_id} scanned={scanned} media={len(items)} "
+                f"flagged={flagged} upgrades={upgrades} deleted={deleted} keep={keep} similar={similar} "
+                f"{elapsed}s cancelled={cancelled}")
     return {
         "chat_id": chat_id,
         "dry_run": dry_run,
         "cancelled": cancelled,
         "total_scanned": scanned,
-        "total_media": media,
+        "total_media": len(items),
         "duplicates_flagged": flagged,
         "duplicates_deleted": deleted,
-        "originals_kept": media - flagged,
+        "quality_upgrades": upgrades,
+        "originals_kept": len(items) - flagged,
         "elapsed_seconds": elapsed,
         "type_counts": type_counts,
         "factor_counts": factor_counts,
         "preview": preview,
+        "keep": keep,
+        "similar": similar,
     }

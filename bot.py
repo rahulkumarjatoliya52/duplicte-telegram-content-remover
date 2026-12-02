@@ -1,8 +1,10 @@
 import asyncio
+import io
 import logging
 import re
 import sys
 import time
+from collections import OrderedDict
 from typing import Dict, List, Optional, Set, Tuple
 
 from aiogram import Bot, Dispatcher, F, types
@@ -16,7 +18,8 @@ import config
 import keepalive
 import ui
 from database import db
-from duplicate_detector import FACTOR_NAMES, extract_multi_factor_signatures
+import duplicate_detector as dd
+from duplicate_detector import FACTOR_NAMES
 from history_cleaner import fast_clean_chat, message_exists, request_stop, shutdown_pyro
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
@@ -40,6 +43,8 @@ warned_no_perm: Set[int] = set()
 _admin_cache: Dict[Tuple[int, int], Tuple[float, bool]] = {}
 _tasks: Set[asyncio.Task] = set()
 job_sem = asyncio.Semaphore(max(1, config.MAX_PARALLEL_CLEANS))
+_settings_cache: Dict[int, Tuple[float, dict]] = {}
+_picture_cache: "OrderedDict[str, Optional[int]]" = OrderedDict()
 
 
 # =============================================================== utilities
@@ -205,6 +210,38 @@ async def notify_owner(chat_id: int, text: str):
             await bot.send_message(doc["owner_id"], text)
         except Exception:
             pass
+
+
+async def chat_settings(chat_id: int) -> dict:
+    hit = _settings_cache.get(chat_id)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    try:
+        st = await db.settings(chat_id)
+    except Exception:
+        st = {"keep": config.KEEP_POLICY, "similar": config.MATCH_QUALITY_VARIANTS}
+    _settings_cache[chat_id] = (time.time(), st)
+    return st
+
+
+async def fill_picture(info: dd.MediaInfo):
+    """Fingerprint the small thumbnail of a new post (a few KB download, cached)."""
+    if info.phash is not None or not info.thumb_id or info.vkind not in dd.NEEDS_PICTURE:
+        return
+    key = info.thumb_uid or info.thumb_id
+    if key in _picture_cache:
+        info.phash = _picture_cache[key]
+        return
+    try:
+        buf = io.BytesIO()
+        await bot.download(info.thumb_id, destination=buf)
+        info.phash = dd.picture_hash(buf.getvalue())
+    except Exception as e:
+        logger.debug(f"thumbnail download failed: {e}")
+        return
+    _picture_cache[key] = info.phash
+    while len(_picture_cache) > 20000:
+        _picture_cache.popitem(last=False)
 
 
 DRY_WORDS = {"dry", "dryrun", "test", "preview"}
@@ -412,18 +449,29 @@ async def cmd_check(m: types.Message):
         await grp_reply(m, "⛔ Admins only.", ttl=15)
         return
     target = m.reply_to_message
-    info = extract_multi_factor_signatures(target) if target else None
+    info = dd.from_aiogram(target) if target else None
     if not info:
         await grp_reply(m, "Reply to a photo, video, audio or file with /check.", ttl=15)
         return
-    _t, fps, _s = info
-    doc = await db.find_match(m.chat.id, [h for h, _f in fps])
+    st = await chat_settings(m.chat.id)
+    doc = await db.find_match(m.chat.id, info.hashes)
     if doc and doc["m"] != target.message_id:
-        factor = next((f for h, f in fps if h in doc.get("h", [])), "u2")
+        factor = next((f for h, f in info.fingerprints() if h in doc.get("h", [])), "u2")
         await grp_reply(m, f"🔎 <b>Duplicate</b> of message <code>{doc['m']}</code>\n"
                            f"Matched by: {FACTOR_NAMES.get(factor, factor)}")
-    else:
-        await grp_reply(m, "✅ <b>Original</b>, or not recorded yet.")
+        return
+    if st["similar"] and info.vkind:
+        await fill_picture(info)
+        match = await find_variant(m.chat.id, info, exclude=target.message_id)
+        if match:
+            rec, other, factor = match
+            keep_new = st["keep"] == "best" and dd.better(info, other)
+            await grp_reply(m, f"🎚 <b>Same media in another quality</b> as message <code>{other.mid}</code>\n"
+                               f"This: <b>{ui.e(info.label)}</b> · stored: <b>{ui.e(other.label)}</b>\n"
+                               f"Matched by: {FACTOR_NAMES.get(factor, factor)}\n"
+                               f"Would keep: <b>{'this one' if keep_new else 'the stored one'}</b>")
+            return
+    await grp_reply(m, f"✅ <b>Original</b>, or not recorded yet.\nQuality: <b>{ui.e(info.label)}</b>")
 
 
 # =============================================================== clean job
@@ -464,7 +512,9 @@ async def run_clean_job(target: int, status: types.Message, dry: bool, limit: in
                 await safe_edit(status, "❌ I can't access this chat. Make sure I'm an admin there.", back)
                 return
             min_id = max(1, latest - limit) if limit else 1
-            res = await fast_clean_chat(bot, target, latest, min_id, status, dry, ui.progress_kb(target))
+            st = await chat_settings(target)
+            res = await fast_clean_chat(bot, target, latest, min_id, status, dry, ui.progress_kb(target),
+                                        keep=st["keep"], similar=st["similar"])
 
         wiped = 0
         if not dry:
@@ -507,7 +557,7 @@ async def show_panel(msg: types.Message, cid: int, uid: int):
     if not doc:
         await edit(msg, "❌ Chat not found. Is the bot still a member?", ui.back_kb("chats"))
         return
-    await edit(msg, ui.panel_text(doc, await db.count_records(cid)), ui.panel_kb(cid))
+    await edit(msg, ui.panel_text(doc, await db.count_records(cid)), ui.panel_kb(cid, doc))
 
 
 @dp.callback_query()
@@ -540,10 +590,25 @@ async def on_callback(q: types.CallbackQuery):
             elif where == "about":
                 await edit(msg, ui.about_text(), ui.back_kb())
 
-        elif act in ("chat", "dry", "ask", "run", "rst", "rstok", "stop"):
+        elif act in ("chat", "dry", "ask", "run", "rst", "rstok", "stop", "opt"):
             cid = int(parts[1])
             if not await can_manage(cid, uid):
                 await q.answer("⛔ You are not an admin of this chat.", show_alert=True)
+                return
+            if act == "opt":
+                doc = await db.get_chat(cid) or await prepare_chat(cid, uid) or {}
+                if parts[2] == "keep":
+                    new = "oldest" if ui.keep_of(doc) == "best" else "best"
+                    await db.set_setting(cid, "keep", new)
+                    note = "Keeping the best quality copy" if new == "best" else "Keeping the oldest post"
+                else:
+                    new = not ui.similar_of(doc)
+                    await db.set_setting(cid, "similar", new)
+                    note = "Other-quality copies are duplicates now" if new else "Exact copies only"
+                _settings_cache.pop(cid, None)
+                await show_panel(msg, cid, uid)
+                await q.answer(note)
+                await tidy.done(msg.chat.id, {msg.message_id})
                 return
             limit = int(parts[2]) if len(parts) > 2 else 0
             if act == "chat":
@@ -573,18 +638,62 @@ async def on_callback(q: types.CallbackQuery):
 
 # =============================================================== live detection
 
+async def find_variant(cid: int, info: dd.MediaInfo, exclude: int = 0):
+    """Best stored record that is the same media in another quality -> (record, MediaInfo, factor)."""
+    fields = info.record_fields()
+    if not fields:
+        return None
+    best = None
+    for rec in await db.find_variants(cid, fields):
+        if rec.get("m") == exclude:
+            continue
+        other = dd.from_record(rec)
+        if not other:
+            continue
+        m = dd.variant_match(info, other)
+        if m and (best is None or (m[1] or 0) < best[3]):
+            best = (rec, other, m[0], m[1] or 0)
+    return best[:3] if best else None
+
+
+async def delete_one(cid: int, mid: int, chat_title: str) -> bool:
+    for _ in range(2):
+        try:
+            await bot.delete_message(chat_id=cid, message_id=mid)
+            await db.add_deleted(cid, 1)
+            return True
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(e.retry_after)
+        except (TelegramForbiddenError, TelegramBadRequest) as e:
+            if "not found" not in str(e).lower() and cid not in warned_no_perm:
+                warned_no_perm.add(cid)
+                await notify_owner(cid, f"⚠️ I can't delete messages in <b>{ui.e(chat_title)}</b>.\n"
+                                        f"Please give me the <i>Delete Messages</i> permission.")
+            logger.warning(f"cannot delete {mid} in {cid}: {e}")
+            return False
+        except Exception as e:
+            logger.error(f"delete error: {e}")
+            return False
+    return False
+
+
 async def process_media_message(message: types.Message):
     """
-    Delete a new file ONLY if a strong fingerprint matches AND the stored original still exists.
-    Any doubt (DB error, cannot verify) -> keep the file.
+    New post in a watched chat.
+      * exact copy of a stored file          -> delete the new post
+      * same media in another quality         -> keep the better one (or the oldest, per chat setting)
+    Any doubt (DB error, cannot verify the stored post) -> keep everything.
     """
-    info = extract_multi_factor_signatures(message)
+    info = dd.from_aiogram(message)
     if not info:
         return
-    mtype, fps, _size = info
     chat = message.chat
     cid = chat.id
-    hashes = [h for h, _f in fps]
+    st = await chat_settings(cid)
+    if st["similar"] and info.vkind in dd.NEEDS_PICTURE:
+        await fill_picture(info)  # outside the lock: network
+    hashes = info.hashes
+    victim, kept, factor = 0, 0, ""
     try:
         await ensure_registered(chat)
         lock = chat_locks.setdefault(cid, asyncio.Lock())
@@ -599,8 +708,34 @@ async def process_media_message(message: types.Message):
                 if exists is False:
                     await db.delete_record(doc["_id"])
                     doc = None
-            if not doc:
-                await db.save(cid, message.message_id, hashes)
+            if doc:  # identical file: the stored (older) one stays
+                factor = next((f for h, f in info.fingerprints() if h in doc.get("h", [])), "u2")
+                victim, kept = message.message_id, doc["m"]
+            elif st["similar"] and info.vkind:
+                match = await find_variant(cid, info, exclude=message.message_id)
+                if match and config.VERIFY_ORIGINAL:
+                    exists = await message_exists(cid, match[0]["m"])
+                    if exists is None:
+                        return
+                    if exists is False:
+                        await db.delete_record(match[0]["_id"])
+                        match = None
+                if match:
+                    rec, other, factor = match
+                    if st["keep"] == "best" and dd.better(info, other):
+                        # the new post is better: remove the stored lower-quality post
+                        victim, kept = other.mid, message.message_id
+                        if await delete_one(cid, victim, chat.title):
+                            logger.info(f"quality upgrade chat={cid} deleted={victim} ({other.label}) "
+                                        f"kept={kept} ({info.label}) via={factor}")
+                        else:
+                            logger.info(f"quality upgrade chat={cid}: could not delete {victim}, keeping both")
+                        await db.replace_record(rec["_id"], message.message_id, hashes, info.record_fields())
+                        return
+                    victim, kept = message.message_id, other.mid
+                    await db.add_hashes(rec["_id"], hashes)
+            if not victim:
+                await db.save(cid, message.message_id, hashes, info.record_fields() if st["similar"] else None)
                 save_counter[cid] = save_counter.get(cid, 0) + 1
                 if save_counter[cid] % 300 == 0:
                     await db.trim_chat(cid, config.MAX_RECORDS_PER_CHAT)
@@ -609,28 +744,10 @@ async def process_media_message(message: types.Message):
         logger.error(f"live check failed (message kept): {e}")
         return
 
-    factor = next((f for h, f in fps if h in doc.get("h", [])), "u2")
-    logger.info(f"duplicate chat={cid} msg={message.message_id} of={doc['m']} via={factor} type={mtype}")
+    logger.info(f"duplicate chat={cid} msg={victim} ({info.label}) of={kept} via={factor} type={info.kind}")
     if config.DELAY > 0:
         await asyncio.sleep(config.DELAY)
-
-    for _ in range(2):
-        try:
-            await bot.delete_message(chat_id=cid, message_id=message.message_id)
-            await db.add_deleted(cid, 1)
-            return
-        except TelegramRetryAfter as e:
-            await asyncio.sleep(e.retry_after)
-        except (TelegramForbiddenError, TelegramBadRequest) as e:
-            if cid not in warned_no_perm:
-                warned_no_perm.add(cid)
-                await notify_owner(cid, f"⚠️ I can't delete messages in <b>{ui.e(chat.title)}</b>.\n"
-                                        f"Please give me the <i>Delete Messages</i> permission.")
-            logger.warning(f"cannot delete {message.message_id} in {cid}: {e}")
-            return
-        except Exception as e:
-            logger.error(f"delete error: {e}")
-            return
+    await delete_one(cid, victim, chat.title)
 
 
 @dp.channel_post(MEDIA)

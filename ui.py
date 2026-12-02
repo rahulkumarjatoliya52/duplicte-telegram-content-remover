@@ -34,7 +34,9 @@ def home_text(name: str) -> str:
     return (
         f"<b>🧹 Duplicate Media Remover</b>\n{SEP}\n"
         f"Hi <b>{e(name)}</b>! I remove duplicate photos, videos, audio and files from your "
-        f"channels and groups, and I never touch the original.\n\n"
+        f"channels and groups.\n\n"
+        f"🏆 Same video in 360p, 480p, 720p and 1080p? I keep the <b>best quality</b> "
+        f"and delete the rest.\n\n"
         f"<b>Get started</b>\n"
         f"1️⃣  Add me as admin with <i>Delete Messages</i>\n"
         f"2️⃣  Open <b>My Chats</b> and pick a chat\n"
@@ -55,9 +57,20 @@ def help_text() -> str:
         f"• Review the report, then press <b>Clean</b>\n"
         f"• Or send <code>/clean</code> in the chat itself\n\n"
         f"<b>What counts as a duplicate?</b>\n"
-        f"• 🆔 Same Telegram file (copy / forward)\n"
+        f"• 🆔 Same Telegram file (copy / forward / re-upload)\n"
         f"• ⚖️ Exact same size <b>and</b> resolution <b>and</b> duration\n"
-        f"• The oldest copy always stays. Weak matches never delete anything.\n\n"
+        f"• ↪️ Forwarded from the same original post\n"
+        f"• 🎞 <b>Same video in another quality</b>: same length + same shape + same picture "
+        f"(thumbnail fingerprint) or same title\n"
+        f"• 🖼 Same photo in another size (picture fingerprint)\n"
+        f"• 🎵 Same song in another bitrate · 📄 <code>Movie.720p.mkv</code> vs <code>Movie.1080p.mkv</code>\n\n"
+        f"<b>Which copy stays?</b>\n"
+        f"• 🏆 <b>Best quality</b> (default): highest resolution, then bitrate, then size\n"
+        f"• 🕘 or <b>Oldest post</b> — choose per chat in its panel\n\n"
+        f"<b>Safety</b>\n"
+        f"• Different episode/part numbers or languages are never matched\n"
+        f"• Blank/black thumbnails are ignored, weak matches never delete anything\n"
+        f"• Always run a <b>Dry Run</b> first to see exactly what would go\n\n"
         f"<b>Privacy &amp; storage</b>\n"
         f"• History scans run in memory and store nothing\n"
         f"• Temporary live-detection data is wiped after every clean and expires automatically"
@@ -69,7 +82,8 @@ def about_text() -> str:
         f"<b>ℹ️ About</b>\n{SEP}\n"
         f"<b>Duplicate Media Remover</b>\n"
         f"Safe multi-factor duplicate detection for Telegram channels and groups.\n\n"
-        f"🛡 Originals protected\n"
+        f"🏆 Keeps the best quality copy\n"
+        f"🛡 Strict multi-factor matching with safety vetoes\n"
         f"🔒 Per-user private chat list\n"
         f"💾 Minimal database footprint\n"
         f"🟢 Built to run 24/7"
@@ -123,6 +137,20 @@ def chats_text(total: int, page: int) -> str:
     )
 
 
+def keep_of(chat: Dict[str, Any]) -> str:
+    return chat.get("keep") or config.KEEP_POLICY
+
+
+def similar_of(chat: Dict[str, Any]) -> bool:
+    return chat.get("similar", config.MATCH_QUALITY_VARIANTS)
+
+
+def settings_lines(chat: Dict[str, Any]) -> str:
+    keep = "🏆 Best quality" if keep_of(chat) == "best" else "🕘 Oldest post"
+    sim = "✅ On" if similar_of(chat) else "❌ Off (exact copies only)"
+    return f"⚙️ Keep: <b>{keep}</b>\n🎚 Other-quality copies: <b>{sim}</b>"
+
+
 def panel_text(chat: Dict[str, Any], records: int) -> str:
     return (
         f"<b>{icon(chat.get('type'))} {e(chat.get('title'))}</b>\n{SEP}\n"
@@ -130,6 +158,7 @@ def panel_text(chat: Dict[str, Any], records: int) -> str:
         f"🗑 Duplicates removed: <b>{chat.get('deleted', 0)}</b>\n"
         f"🕘 Last clean: {fmt_dt(chat.get('last_clean'))}\n"
         f"💾 Temporary records: <b>{records}</b>\n\n"
+        f"{settings_lines(chat)}\n\n"
         f"<i>Tip: run a Dry Run first. Nothing is deleted until you confirm.</i>"
     )
 
@@ -140,7 +169,9 @@ def confirm_text(chat: Dict[str, Any], limit: int) -> str:
         f"<b>⚠️ Confirm clean</b>\n{SEP}\n"
         f"Chat: <b>{e(chat.get('title'))}</b>\n"
         f"Scope: {scope}\n\n"
-        f"Duplicates will be deleted permanently. The oldest copy of every file stays.\n"
+        f"{settings_lines(chat)}\n\n"
+        f"Duplicates will be deleted permanently. "
+        f"{'The best quality copy' if keep_of(chat) == 'best' else 'The oldest copy'} of every file stays.\n"
         f"<i>Not sure? Run a Dry Run first.</i>"
     )
 
@@ -154,18 +185,29 @@ def reset_text(chat: Dict[str, Any], records: int) -> str:
     )
 
 
-def progress_text(done: int, total: int, media: int, found: int, dry: bool) -> str:
+PHASES = {
+    "scan": ("1/3", "📨 Reading messages", "Scanned"),
+    "pictures": ("2/3", "🔬 Comparing pictures", "Thumbnails checked"),
+    "delete": ("3/3", "🗑 Deleting duplicates", "Processed"),
+}
+
+
+def progress_text(phase: str, done: int, total: int, media: int, found: int, dry: bool) -> str:
     pct = min(round(done / total * 100), 100) if total else 100
     filled = pct // 10
     bar = "█" * filled + "░" * (10 - filled)
     title = "🧪 Dry run in progress" if dry else "🧹 Cleaning in progress"
-    return (
+    step, what, unit = PHASES.get(phase, PHASES["scan"])
+    text = (
         f"<b>{title}</b>\n{SEP}\n"
+        f"Step {step}: <b>{what}</b>\n"
         f"<code>{bar}</code>  {pct}%\n\n"
-        f"📨 Scanned: <b>{done}/{total}</b>\n"
-        f"📁 Media found: <b>{media}</b>\n"
-        f"{'🔍 Duplicates found' if dry else '🗑 Deleted'}: <b>{found}</b>"
+        f"🔢 {unit}: <b>{done}/{total}</b>\n"
+        f"📁 Media found: <b>{media}</b>"
     )
+    if phase == "delete":
+        text += f"\n🗑 Deleted: <b>{found}</b>"
+    return text
 
 
 def starting_text(dry: bool) -> str:
@@ -186,13 +228,16 @@ def report_text(res: Dict[str, Any], title: str, wiped: int = 0) -> str:
         f"📨 Scanned: <b>{res['total_scanned']}</b>\n"
         f"📁 Media: <b>{res['total_media']}</b>\n"
         f"🗑 {key}: <b>{count}</b>\n"
-        f"💎 Originals kept: <b>{res['originals_kept']}</b>\n"
+        f"🏆 Better copy kept instead: <b>{res.get('quality_upgrades', 0)}</b>\n"
+        f"💎 Files kept: <b>{res['originals_kept']}</b>\n"
         f"⏱ Time: <b>{res['elapsed_seconds']}s</b>\n\n"
         f"<b>Types</b>\n{t_lines}\n\n<b>Matched by</b>\n{f_lines}"
     )
     if res["dry_run"] and res.get("preview"):
         sample = "\n".join(f"<code>{e(p)}</code>" for p in res["preview"][:8])
-        text += f"\n\n<b>Sample</b> (duplicate ➜ original)\n{sample}"
+        text += f"\n\n<b>Sample</b> (deleted ➜ kept)\n{sample}"
+    keep = "best quality" if res.get("keep", "best") == "best" else "oldest post"
+    text += f"\n\n<i>Kept: {keep} · other-quality copies {'on' if res.get('similar', True) else 'off'}</i>"
     if not res["dry_run"]:
         text += f"\n\n💾 <i>Temporary data cleared ({wiped} records).</i>"
     return text
@@ -257,8 +302,13 @@ def chats_kb(chats: List[Dict[str, Any]], page: int, total: int) -> Markup:
     return Markup(inline_keyboard=rows)
 
 
-def panel_kb(chat_id: int) -> Markup:
+def panel_kb(chat_id: int, chat: Optional[Dict[str, Any]] = None) -> Markup:
+    chat = chat or {}
+    keep_btn = "⚙️ Keep: 🏆 Best quality" if keep_of(chat) == "best" else "⚙️ Keep: 🕘 Oldest post"
+    sim_btn = "🎚 Other qualities: ON" if similar_of(chat) else "🎚 Other qualities: OFF"
     return Markup(inline_keyboard=[
+        [Btn(text=keep_btn, callback_data=f"opt:{chat_id}:keep")],
+        [Btn(text=sim_btn, callback_data=f"opt:{chat_id}:sim")],
         [Btn(text="🧪 Dry Run (full history)", callback_data=f"dry:{chat_id}:0")],
         [Btn(text="🧹 Clean full history", callback_data=f"ask:{chat_id}:0")],
         [Btn(text="🕘 Last 500", callback_data=f"ask:{chat_id}:500"),

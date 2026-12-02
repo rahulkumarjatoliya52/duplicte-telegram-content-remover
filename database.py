@@ -2,12 +2,16 @@
 MongoDB layer built for a 512 MB free cluster.
 
 * media  : tiny temporary records {c: chat, m: message id, h: [int hashes], t: time}
+           + quality-variant fields {k: kind, d: seconds, wd/ht: size, s: bytes, p: picture hash,
+             b: picture buckets, n: title hash, x: title}
            -> TTL index, per-chat cap, global soft limit. History scans never use it.
 * chats  : one small doc per chat, scoped by owner_id so users only ever see their own chats.
 """
 import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
+
+from pymongo import ReturnDocument
 
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo.errors import OperationFailure
@@ -44,6 +48,14 @@ class Database:
 
     async def _indexes(self):
         await self.media.create_index([("c", 1), ("h", 1)], name="chat_hash")
+        # quality-variant lookups (only records that carry these fields are indexed)
+        for keys, name, field in (([("c", 1), ("k", 1), ("d", 1)], "chat_kind_dur", "d"),
+                                  ([("c", 1), ("b", 1)], "chat_picture", "b"),
+                                  ([("c", 1), ("n", 1)], "chat_title", "n")):
+            try:
+                await self.media.create_index(keys, name=name, partialFilterExpression={field: {"$exists": True}})
+            except OperationFailure:
+                await self.media.create_index(keys, name=name, sparse=True)
         ttl = max(1, config.RECORD_TTL_DAYS) * 86400
         try:
             await self.media.create_index([("t", 1)], expireAfterSeconds=ttl, name="t_ttl")
@@ -93,6 +105,17 @@ class Database:
         if n > 0:
             await self.chats.update_one({"chat_id": chat_id}, {"$inc": {"deleted": n}})
 
+    async def settings(self, chat_id: int) -> Dict[str, Any]:
+        doc = await self.chats.find_one({"chat_id": chat_id}, {"keep": 1, "similar": 1}) or {}
+        return {
+            "keep": doc.get("keep") or config.KEEP_POLICY,
+            "similar": doc.get("similar", config.MATCH_QUALITY_VARIANTS),
+        }
+
+    async def set_setting(self, chat_id: int, key: str, value: Any):
+        if key in ("keep", "similar"):
+            await self.chats.update_one({"chat_id": chat_id}, {"$set": {key: value}})
+
     async def mark_clean(self, chat_id: int, deleted: int):
         await self.chats.update_one(
             {"chat_id": chat_id}, {"$set": {"last_clean": datetime.utcnow(), "last_clean_deleted": deleted}}
@@ -100,10 +123,49 @@ class Database:
 
     # ------------------------------ media records ------------------------------ #
     async def find_match(self, chat_id: int, hashes: List[int]) -> Optional[Dict[str, Any]]:
-        return await self.media.find_one({"c": chat_id, "h": {"$in": hashes}}, {"m": 1, "h": 1})
+        if not hashes:
+            return None
+        return await self.media.find_one({"c": chat_id, "h": {"$in": hashes}})
 
-    async def save(self, chat_id: int, message_id: int, hashes: List[int]):
-        await self.media.insert_one({"c": chat_id, "m": message_id, "h": hashes, "t": datetime.utcnow()})
+    async def find_variants(self, chat_id: int, fields: Dict[str, Any], limit: int = 40) -> List[Dict[str, Any]]:
+        """Records that MAY be the same media in another quality (the detector decides)."""
+        k = fields.get("k")
+        ors: List[Dict[str, Any]] = []
+        if k in ("v", "g") and fields.get("d"):
+            d = fields["d"]
+            ors.append({"k": k, "d": {"$gte": d - 5, "$lte": d + 5}})
+        if k == "p" and fields.get("b"):
+            ors.append({"k": "p", "b": {"$in": fields["b"]}})
+        if k in ("a", "d") and fields.get("n"):
+            ors.append({"k": k, "n": fields["n"]})
+        if not ors:
+            return []
+        q = {"c": chat_id, "$or": ors} if len(ors) > 1 else {"c": chat_id, **ors[0]}
+        return await self.media.find(q).sort("t", -1).limit(limit).to_list(limit)
+
+    async def save(self, chat_id: int, message_id: int, hashes: List[int], extra: Optional[Dict[str, Any]] = None):
+        doc = {"c": chat_id, "m": message_id, "h": hashes, "t": datetime.utcnow()}
+        if extra:
+            doc.update(extra)
+        await self.media.insert_one(doc)
+
+    async def add_hashes(self, record_id, hashes: List[int]):
+        """Remember the exact fingerprints of a deleted copy, so the same file is caught instantly."""
+        if hashes:
+            await self.media.update_one({"_id": record_id}, {"$addToSet": {"h": {"$each": hashes}}})
+            await self.media.update_one({"_id": record_id}, {"$push": {"h": {"$each": [], "$slice": -24}}})
+
+    async def replace_record(self, record_id, message_id: int, hashes: List[int], extra: Dict[str, Any]):
+        """A better copy replaced the stored one: point the record at the new message."""
+        old = await self.media.find_one_and_update(
+            {"_id": record_id},
+            {"$set": {"m": message_id, "t": datetime.utcnow(), **extra}},
+            return_document=ReturnDocument.BEFORE,
+        )
+        stale = [f for f in ("d", "wd", "ht", "s", "p", "b", "n", "x") if old and f in old and f not in extra]
+        if stale:
+            await self.media.update_one({"_id": record_id}, {"$unset": {f: "" for f in stale}})
+        await self.add_hashes(record_id, hashes)
 
     async def delete_record(self, record_id):
         await self.media.delete_one({"_id": record_id})
