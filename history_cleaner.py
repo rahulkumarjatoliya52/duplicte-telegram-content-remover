@@ -1,13 +1,6 @@
 """
-History cleaner. Runs entirely in memory: nothing is written to the database while scanning.
-
-Three phases:
-  1. scan     - read every message, describe its media (no downloads)
-  2. analyse  - group identical files; fetch small thumbnails ONLY for media that have a possible
-                other-quality partner, and fingerprint them
-  3. clean    - in every group keep ONE copy (highest quality, or the oldest - per chat setting)
-                and delete the rest. Nothing is deleted until the whole chat has been analysed,
-                so the 1080p copy wins even when it was posted after the 360p one.
+History cleaner: scan, analyse, clean. Runs in memory; nothing is deleted until the
+whole chat has been analysed.
 """
 import asyncio
 import logging
@@ -39,7 +32,7 @@ pyro_client = Client(
 _started = False
 _start_lock = asyncio.Lock()
 _stop_flags: Dict[int, asyncio.Event] = {}
-_picture_cache: "OrderedDict[str, Optional[int]]" = OrderedDict()   # thumbnail uid -> fingerprint
+_picture_cache: "OrderedDict[str, Optional[int]]" = OrderedDict()
 
 
 async def ensure_pyro_started():
@@ -118,7 +111,6 @@ async def _delete(bot: Bot, chat_id: int, ids: List[int]) -> int:
 
 
 async def picture_of(file_id: str, unique_id: str) -> Optional[int]:
-    """Fingerprint of a small thumbnail (a few KB). Cached by its unique id."""
     key = unique_id or file_id
     if key in _picture_cache:
         _picture_cache.move_to_end(key)
@@ -194,7 +186,7 @@ async def fast_clean_chat(
 
     decisions: List[dd.Decision] = []
     try:
-        # ---------------- 1. scan ----------------
+        # scan
         while current <= max_id:
             if stop.is_set():
                 cancelled = True
@@ -202,7 +194,7 @@ async def fast_clean_chat(
             end = min(current + 99, max_id)
             msgs = await _fetch(chat_id, list(range(current, end + 1)))
             if msgs is None:
-                current = end + 1   # fetch failed -> those messages are simply not considered
+                current = end + 1
                 continue
             for msg in (msgs if isinstance(msgs, list) else [msgs]):
                 scanned += 1
@@ -213,7 +205,7 @@ async def fast_clean_chat(
             current = end + 1
             await asyncio.sleep(0.7)
 
-        # ---------------- 2. analyse ----------------
+        # analyse
         if not cancelled:
             groups = dd.exact_groups(items)
             if similar:
@@ -228,7 +220,7 @@ async def fast_clean_chat(
             if not cancelled:
                 decisions = dd.plan(groups, keep=keep, similar=similar)
 
-        # ---------------- 3. clean ----------------
+        # clean
         if decisions and not dry_run and not cancelled:
             ids = [d.delete.mid for d in decisions]
             for i in range(0, len(ids), 100):
@@ -250,7 +242,6 @@ async def fast_clean_chat(
         factor_counts[d.factor] = factor_counts.get(d.factor, 0) + 1
         if d.upgrade:
             upgrades += 1
-    # show quality upgrades first in the sample, they are the interesting ones
     for d in sorted(decisions, key=lambda x: (not x.upgrade, x.delete.mid))[:10]:
         preview.append(f"#{d.delete.mid} {d.delete.label} ➜ #{d.keep.mid} {d.keep.label}")
 

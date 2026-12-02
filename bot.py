@@ -225,7 +225,7 @@ async def chat_settings(chat_id: int) -> dict:
 
 
 async def fill_picture(info: dd.MediaInfo):
-    """Fingerprint the small thumbnail of a new post (a few KB download, cached)."""
+    """Fingerprint the thumbnail of a new post."""
     if info.phash is not None or not info.thumb_id or info.vkind not in dd.NEEDS_PICTURE:
         return
     key = info.thumb_uid or info.thumb_id
@@ -640,7 +640,7 @@ async def on_callback(q: types.CallbackQuery):
 # =============================================================== live detection
 
 async def find_variant(cid: int, info: dd.MediaInfo, exclude: int = 0):
-    """Best stored record that is the same media in another quality -> (record, MediaInfo, factor)."""
+    """Closest stored record of the same media in another quality."""
     fields = info.record_fields()
     if not fields:
         return None
@@ -679,12 +679,8 @@ async def delete_one(cid: int, mid: int, chat_title: str) -> bool:
 
 
 async def process_media_message(message: types.Message):
-    """
-    New post in a watched chat.
-      * exact copy of a stored file          -> delete the new post
-      * same media in another quality         -> keep the better one (or the oldest, per chat setting)
-    Any doubt (DB error, cannot verify the stored post) -> keep everything.
-    """
+    """Delete exact copies; for other-quality copies keep the better (or older) one.
+    When anything cannot be verified, nothing is deleted."""
     info = dd.from_aiogram(message)
     if not info:
         return
@@ -692,7 +688,7 @@ async def process_media_message(message: types.Message):
     cid = chat.id
     st = await chat_settings(cid)
     if st["similar"] and info.vkind in dd.NEEDS_PICTURE:
-        await fill_picture(info)  # outside the lock: network
+        await fill_picture(info)
     hashes = info.hashes
     victim, kept, factor = 0, 0, ""
     try:
@@ -709,7 +705,7 @@ async def process_media_message(message: types.Message):
                 if exists is False:
                     await db.delete_record(doc["_id"])
                     doc = None
-            if doc:  # identical file: the stored (older) one stays
+            if doc:
                 factor = next((f for h, f in info.fingerprints() if h in doc.get("h", [])), "u2")
                 victim, kept = message.message_id, doc["m"]
             elif st["similar"] and info.vkind:
@@ -724,7 +720,6 @@ async def process_media_message(message: types.Message):
                 if match:
                     rec, other, factor = match
                     if st["keep"] == "best" and dd.better(info, other):
-                        # the new post is better: remove the stored lower-quality post
                         victim, kept = other.mid, message.message_id
                         if await delete_one(cid, victim, chat.title):
                             logger.info(f"quality upgrade chat={cid} deleted={victim} ({other.label}) "
@@ -786,7 +781,6 @@ async def on_bot_membership(ev: types.ChatMemberUpdated):
     if owner:
         try:
             if can_del and not could_del:
-                # zero setup: the "added" message itself becomes the progress bar and then the report
                 status_msg = await bot.send_message(owner, ui.added_text(chat.title))
                 if config.AUTO_CLEAN_ON_ADD:
                     bg(_auto_clean(chat.id, status_msg, owner))
@@ -800,7 +794,7 @@ async def on_bot_membership(ev: types.ChatMemberUpdated):
         except Exception as e:
             logger.info(f"could not message {owner}: {e}")
     if was_in:
-        return  # only a permission change: no welcome message in the chat
+        return
     if chat.type in (ChatType.GROUP, ChatType.SUPERGROUP):
         try:
             r = await bot.send_message(chat.id, ui.group_help_text())
@@ -818,7 +812,7 @@ def _can_delete(member) -> bool:
 
 
 async def _auto_clean(chat_id: int, status_msg: types.Message, owner: int):
-    await asyncio.sleep(2)  # let Telegram finish applying the new admin rights
+    await asyncio.sleep(2)
     await run_clean_job(chat_id, status_msg, False, 0, owner, private=True)
 
 

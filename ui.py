@@ -292,7 +292,7 @@ def home_kb(bot_username: str) -> Markup:
     ])
 
 
-# ------------------------------------------------------------------ zero-setup flow
+# ------------------------------------------------------------------ onboarding
 
 def added_text(title: str) -> str:
     return (

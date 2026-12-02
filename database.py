@@ -2,8 +2,7 @@
 MongoDB layer built for a 512 MB free cluster.
 
 * media  : tiny temporary records {c: chat, m: message id, h: [int hashes], t: time}
-           + quality-variant fields {k: kind, d: seconds, wd/ht: size, s: bytes, p: picture hash,
-             b: picture buckets, n: title hash, x: title}
+           + {k: kind, d: seconds, wd/ht: size, s: bytes, p: picture hash, b: buckets, n/x: title}
            -> TTL index, per-chat cap, global soft limit. History scans never use it.
 * chats  : one small doc per chat, scoped by owner_id so users only ever see their own chats.
 """
@@ -48,7 +47,6 @@ class Database:
 
     async def _indexes(self):
         await self.media.create_index([("c", 1), ("h", 1)], name="chat_hash")
-        # quality-variant lookups (only records that carry these fields are indexed)
         for keys, name, field in (([("c", 1), ("k", 1), ("d", 1)], "chat_kind_dur", "d"),
                                   ([("c", 1), ("b", 1)], "chat_picture", "b"),
                                   ([("c", 1), ("n", 1)], "chat_title", "n")):
@@ -128,7 +126,7 @@ class Database:
         return await self.media.find_one({"c": chat_id, "h": {"$in": hashes}})
 
     async def find_variants(self, chat_id: int, fields: Dict[str, Any], limit: int = 40) -> List[Dict[str, Any]]:
-        """Records that MAY be the same media in another quality (the detector decides)."""
+        """Candidate records for other-quality matching."""
         k = fields.get("k")
         ors: List[Dict[str, Any]] = []
         if k in ("v", "g") and fields.get("d"):
@@ -150,13 +148,11 @@ class Database:
         await self.media.insert_one(doc)
 
     async def add_hashes(self, record_id, hashes: List[int]):
-        """Remember the exact fingerprints of a deleted copy, so the same file is caught instantly."""
         if hashes:
             await self.media.update_one({"_id": record_id}, {"$addToSet": {"h": {"$each": hashes}}})
             await self.media.update_one({"_id": record_id}, {"$push": {"h": {"$each": [], "$slice": -24}}})
 
     async def replace_record(self, record_id, message_id: int, hashes: List[int], extra: Dict[str, Any]):
-        """A better copy replaced the stored one: point the record at the new message."""
         old = await self.media.find_one_and_update(
             {"_id": record_id},
             {"$set": {"m": message_id, "t": datetime.utcnow(), **extra}},
