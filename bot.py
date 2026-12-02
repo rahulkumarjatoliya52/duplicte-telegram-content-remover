@@ -14,6 +14,7 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, Teleg
 from aiogram.filters import Command, CommandObject
 from aiogram.types import BotCommand, BotCommandScopeAllChatAdministrators, BotCommandScopeAllPrivateChats
 
+import backup
 import config
 import keepalive
 import ui
@@ -325,6 +326,8 @@ async def cmd_clean(m: types.Message, command: CommandObject):
 
 @dp.channel_post(Command("clean"))
 async def channel_clean(m: types.Message, command: CommandObject):
+    if backup.is_backup_chat(m.chat.id):
+        return
     dry, _cid, limit = parse_args(command.args)
     await ensure_registered(m.chat)
     try:
@@ -572,6 +575,8 @@ async def delete_one(cid: int, mid: int, chat_title: str, size: int = 0) -> bool
 
 
 async def process_media_message(message: types.Message, edited: bool = False):
+    if backup.is_backup_chat(message.chat.id):
+        return
     info = dd.from_aiogram(message)
     if not info:
         return
@@ -667,7 +672,7 @@ async def on_group_media_edit(m: types.Message):
 @dp.my_chat_member()
 async def on_bot_membership(ev: types.ChatMemberUpdated):
     chat = ev.chat
-    if chat.type == ChatType.PRIVATE:
+    if chat.type == ChatType.PRIVATE or backup.is_backup_chat(chat.id):
         return
     status = ev.new_chat_member.status
     if status in ("left", "kicked"):
@@ -687,7 +692,7 @@ async def on_bot_membership(ev: types.ChatMemberUpdated):
     if owner:
         try:
             if can_del and not could_del:
-                status_msg = await bot.send_message(owner, ui.added_text(chat.title))
+                status_msg = await bot.send_message(owner, ui.added_text(chat.title, chat.id))
                 if config.AUTO_CLEAN_ON_ADD:
                     bg(_auto_clean(chat.id, status_msg, owner))
                 else:
@@ -759,10 +764,13 @@ async def maintenance_loop():
 async def main():
     global BOT_USERNAME, BOT_ID
     missing = [n for n, v in (("BOT_TOKEN", config.BOT_TOKEN), ("API_ID", config.API_ID),
-                              ("API_HASH", config.API_HASH), ("MONGO_URI", config.MONGO_URI)) if not v]
+                              ("API_HASH", config.API_HASH)) if not v]
     if missing:
         logger.error(f"Missing configuration: {', '.join(missing)}")
         sys.exit(1)
+    if db.kind == "sqlite" and not config.DB_CHANNEL_ID:
+        logger.warning("DB_CHANNEL_ID is not set: the SQLite database is not backed up and is lost "
+                       "if the host wipes its disk on restart")
 
     keepalive.set_db_check(lambda: db.ok)
     runner = await keepalive.start_web_server()
@@ -770,11 +778,18 @@ async def main():
     bg(maintenance_loop())
 
     backoff = 2
+    backups_started = False
     try:
         while True:
             try:
                 if not db.ok:
+                    if backup.enabled():
+                        await backup.restore(bot)
                     await db.connect()
+                    backup.mark_saved()
+                if backup.enabled() and not backups_started:
+                    backups_started = True
+                    bg(backup.loop(bot))
                 me = await bot.get_me()
                 BOT_USERNAME, BOT_ID = me.username, me.id
                 await set_commands()
@@ -790,6 +805,10 @@ async def main():
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 60)
     finally:
+        try:
+            await backup.save(bot)
+        except Exception as e:
+            logger.warning(f"final backup failed: {e}")
         await runner.cleanup()
         await shutdown_pyro()
         await bot.session.close()

@@ -39,7 +39,10 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 OWNER_IDS = _ids("OWNER_IDS", "AUTH_USERS")
 
 # Database
-MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
+MONGO_URI = os.getenv("MONGO_URI", "").strip()
+DB_PATH = os.getenv("DB_PATH", "data/bot.db")
+DB_CHANNEL_ID = _int("DB_CHANNEL_ID", 0)
+BACKUP_INTERVAL = _int("BACKUP_INTERVAL", 300)
 DATABASE_NAME = os.getenv("DATABASE_NAME", "telegram_duplicate_remover")
 RECORD_TTL_DAYS = _int("RECORD_TTL_DAYS", 30)
 MAX_RECORDS_PER_CHAT = _int("MAX_RECORDS_PER_CHAT", 20000)

@@ -2,18 +2,15 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from pymongo import ReturnDocument
-
-from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo.errors import OperationFailure
-
 import config
 
 logger = logging.getLogger("DuplicateBot.DB")
 MB = 1024 * 1024
 
 
-class Database:
+class MongoDatabase:
+    kind = "mongo"
+
     def __init__(self):
         self.client = None
         self.db = None
@@ -22,6 +19,8 @@ class Database:
         self.ok = False
 
     async def connect(self):
+        from motor.motor_asyncio import AsyncIOMotorClient
+
         self.ok = False
         if self.client:
             self.client.close()
@@ -37,6 +36,8 @@ class Database:
         logger.info("✅ Connected to MongoDB")
 
     async def _indexes(self):
+        from pymongo.errors import OperationFailure
+
         await self.media.create_index([("c", 1), ("h", 1)], name="chat_hash")
         for keys, name, field in (([("c", 1), ("k", 1), ("d", 1)], "chat_kind_dur", "d"),
                                   ([("c", 1), ("b", 1)], "chat_picture", "b"),
@@ -141,12 +142,14 @@ class Database:
             await self.media.update_one({"_id": record_id}, {"$push": {"h": {"$each": [], "$slice": -24}}})
 
     async def replace_record(self, record_id, message_id: int, hashes: List[int], extra: Dict[str, Any]):
+        from pymongo import ReturnDocument
+
         old = await self.media.find_one_and_update(
             {"_id": record_id},
             {"$set": {"m": message_id, "t": datetime.utcnow(), **extra}},
             return_document=ReturnDocument.BEFORE,
         )
-        stale = [f for f in ("d", "wd", "ht", "s", "p", "b", "n", "x") if old and f in old and f not in extra]
+        stale = [f for f in ("d", "wd", "ht", "s", "p", "b", "n", "x", "tf", "tu") if old and f in old and f not in extra]
         if stale:
             await self.media.update_one({"_id": record_id}, {"$unset": {f: "" for f in stale}})
         await self.add_hashes(record_id, hashes)
@@ -237,4 +240,11 @@ class Database:
             logger.warning(f"DB at {size} MB (> {config.DB_SOFT_LIMIT_MB}); purged {len(docs)} oldest records")
 
 
-db = Database()
+def _create():
+    if config.MONGO_URI:
+        return MongoDatabase()
+    from sqlite_db import SqliteDatabase
+    return SqliteDatabase(config.DB_PATH)
+
+
+db = _create()

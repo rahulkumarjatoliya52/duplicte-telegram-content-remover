@@ -256,9 +256,10 @@ def home_kb(bot_username: str) -> Markup:
     ])
 
 
-def added_text(title: str) -> str:
+def added_text(title: str, chat_id: int = 0) -> str:
     return (
         f"<b>✅ Added to {e(title)}</b>\n{SEP}\n"
+        f"🆔 <code>{chat_id}</code>\n"
         f"🧹 Cleaning starts automatically in a moment.\n"
         f"<i>I'll show the progress right here.</i>"
     )

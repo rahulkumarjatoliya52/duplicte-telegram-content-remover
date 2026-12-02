@@ -2,7 +2,7 @@
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![aiogram](https://img.shields.io/badge/aiogram-3.x-blue)
-![MongoDB](https://img.shields.io/badge/database-MongoDB-green)
+![Database](https://img.shields.io/badge/database-SQLite%20%7C%20MongoDB-green)
 ![Docker](https://img.shields.io/badge/docker-ready-blue)
 
 A Telegram bot that removes duplicate media from channels and groups and keeps the best quality copy.
@@ -14,7 +14,7 @@ A Telegram bot that removes duplicate media from channels and groups and keeps t
 - Shows live progress and a report in private chat, with a dry-run mode for review
 - Per-chat settings: keep the best quality or the oldest post, and enable or disable quality matching
 - Each user manages only the chats they added
-- Designed for the MongoDB free tier (512 MB)
+- Works without an external database: SQLite with automatic backups to a Telegram channel, or MongoDB
 
 ## How it works
 A post is treated as a duplicate when it matches another post by one of the following:
@@ -32,7 +32,7 @@ Posts with different episode or part numbers, different languages, or clearly di
 
 ## Requirements
 - Python 3.11+
-- MongoDB ([Atlas free tier](https://www.mongodb.com/atlas) works)
+- A private Telegram channel for database backups (recommended), or MongoDB
 - A bot token from [@BotFather](https://t.me/BotFather)
 - `API_ID` and `API_HASH` from [my.telegram.org](https://my.telegram.org)
 
@@ -46,14 +46,17 @@ Copy `.env.example` to `.env` and fill in the required values.
 | `BOT_TOKEN` | Bot token from BotFather | required |
 | `API_ID` | Telegram API ID | required |
 | `API_HASH` | Telegram API hash | required |
-| `MONGO_URI` | MongoDB connection string | required |
+| `DB_CHANNEL_ID` | Private channel used to store database backups | none |
 | `OWNER_IDS` | Comma-separated user IDs with access to global statistics | none |
-| `DATABASE_NAME` | MongoDB database name | `telegram_duplicate_remover` |
 
 ### Optional configuration
 
 | Parameter | Description | Default |
 |---|---|---|
+| `MONGO_URI` | MongoDB connection string; when set, MongoDB is used instead of SQLite | none |
+| `DATABASE_NAME` | MongoDB database name | `telegram_duplicate_remover` |
+| `DB_PATH` | SQLite database file | `data/bot.db` |
+| `BACKUP_INTERVAL` | Seconds between backups when data has changed | `300` |
 | `AUTO_CLEAN_ON_ADD` | Clean the history automatically when the bot is added | `True` |
 | `KEEP_POLICY` | Copy to keep: `best` or `oldest` | `best` |
 | `MATCH_QUALITY_VARIANTS` | Treat other-quality copies as duplicates | `True` |
@@ -68,6 +71,15 @@ Copy `.env.example` to `.env` and fill in the required values.
 | `GROUP_REPLY_TTL` | Seconds before bot replies in groups are deleted (0 keeps them) | `60` |
 | `PORT` | Port of the health check server | `8080` |
 | `KEEPALIVE_URL` | Public URL pinged to keep free hosts awake | auto-detected |
+
+### Database
+By default the bot stores its data in SQLite. Hosts with temporary disks, such as Render, wipe this file on every restart, so the bot keeps a backup in a private Telegram channel:
+
+1. Create a private channel and add the bot as an admin with **Post Messages**, **Edit Messages** and **Delete Messages**.
+2. Copy the channel ID shown in the bot's confirmation message (it starts with `-100`) into `DB_CHANNEL_ID`.
+3. Restart the bot.
+
+The bot uploads the database to the channel when data changes and on shutdown, and pins the latest copy. On startup, if the local file is missing, it restores the pinned backup. To use MongoDB instead, set `MONGO_URI`.
 
 ### Installing
 
@@ -106,7 +118,9 @@ docker compose up -d --build
 bot.py                 Handlers, live detection and clean jobs
 duplicate_detector.py  Matching rules and quality ranking
 history_cleaner.py     Full history scan
-database.py            MongoDB storage
+database.py            Storage selection and MongoDB backend
+sqlite_db.py           SQLite backend
+backup.py              Database backups to a Telegram channel
 ui.py                  Messages and keyboards
 keepalive.py           Health check server
 tests/                 Test suite

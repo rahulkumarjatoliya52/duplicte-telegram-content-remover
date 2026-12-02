@@ -1,6 +1,5 @@
 import asyncio
 import datetime
-import io
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +9,8 @@ from mongomock_motor import AsyncMongoMockClient
 import bot as botmod
 import duplicate_detector as dd
 import history_cleaner as hc
-from database import db
+from database import MongoDatabase
+from sqlite_db import SqliteDatabase
 from helpers import frame, thumb_bytes
 
 RES = {360: (640, 360), 480: (854, 480), 720: (1280, 720), 1080: (1920, 1080)}
@@ -102,8 +102,24 @@ def tg_video(mid, res, thumb=None, dur=240, uid=None):
     })
 
 
-@pytest.fixture
-def live(monkeypatch):
+def make_store(kind, tmp_path):
+    async def setup():
+        if kind == "sqlite":
+            store = SqliteDatabase(str(tmp_path / "bot.db"))
+            await store.connect()
+            return store
+        store = MongoDatabase()
+        store.client = AsyncMongoMockClient()
+        store.db = store.client["t"]
+        store.media, store.chats = store.db["media"], store.db["chats"]
+        await store._indexes()
+        store.ok = True
+        return store
+    return asyncio.run(setup())
+
+
+@pytest.fixture(params=["sqlite", "mongo"])
+def live(request, monkeypatch, tmp_path):
     posts = set()
     deleted = []
 
@@ -126,13 +142,7 @@ def live(monkeypatch):
     monkeypatch.setattr(botmod, "message_exists", exists)
     monkeypatch.setattr(botmod, "notify_owner", nothing)
 
-    async def setup():
-        db.client = AsyncMongoMockClient()
-        db.db = db.client["t"]
-        db.media, db.chats = db.db["media"], db.db["chats"]
-        await db._indexes()
-        db.ok = True
-    asyncio.run(setup())
+    monkeypatch.setattr(botmod, "db", make_store(request.param, tmp_path))
     botmod._settings_cache.clear()
     botmod._picture_cache.clear()
     botmod.known_chats.clear()
@@ -169,8 +179,8 @@ def test_live_unrelated_videos_stay(live):
 
 def test_live_oldest_policy(live):
     post, posts, deleted = live
-    asyncio.run(db.register_chat(CHAT["id"], "Test", "channel"))
-    asyncio.run(db.set_setting(CHAT["id"], "keep", "oldest"))
+    asyncio.run(botmod.db.register_chat(CHAT["id"], "Test", "channel"))
+    asyncio.run(botmod.db.set_setting(CHAT["id"], "keep", "oldest"))
     post(tg_video(10, 360))
     post(tg_video(11, 1080))
     assert deleted == [11] and posts == {10}
@@ -178,8 +188,8 @@ def test_live_oldest_policy(live):
 
 def test_live_variants_off(live):
     post, posts, deleted = live
-    asyncio.run(db.register_chat(CHAT["id"], "Test", "channel"))
-    asyncio.run(db.set_setting(CHAT["id"], "similar", False))
+    asyncio.run(botmod.db.register_chat(CHAT["id"], "Test", "channel"))
+    asyncio.run(botmod.db.set_setting(CHAT["id"], "similar", False))
     post(tg_video(10, 360))
     post(tg_video(11, 1080))
     assert deleted == []
@@ -267,7 +277,7 @@ def test_live_remembers_files_kept_by_history(live, monkeypatch):
     rec = {"c": CHAT["id"], "m": 5, "h": old.hashes, "t": datetime.datetime.utcnow(), **old.record_fields()}
     rec.pop("p", None)
     rec["tf"], rec["tu"] = "th1080", "th1080u"
-    asyncio.run(db.seed(CHAT["id"], [rec]))
+    asyncio.run(botmod.db.seed(CHAT["id"], [rec]))
     posts.add(5)
 
     async def picture_of(file_id, _uid):
@@ -297,8 +307,8 @@ def test_live_edit_to_duplicate_media_is_deleted(live):
 
 def test_space_freed_is_counted(live):
     post, posts, deleted = live
-    asyncio.run(db.register_chat(CHAT["id"], "Test", "channel"))
+    asyncio.run(botmod.db.register_chat(CHAT["id"], "Test", "channel"))
     post(tg_video(10, 1080))
     post(tg_video(11, 360))
-    doc = asyncio.run(db.get_chat(CHAT["id"]))
+    doc = asyncio.run(botmod.db.get_chat(CHAT["id"]))
     assert doc["deleted"] == 1 and doc["freed"] == 360 * 1000 * 240 + 11
